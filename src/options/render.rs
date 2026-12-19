@@ -1,5 +1,5 @@
 use super::state::{OptionsApp, SortField, ViewMode};
-use chrono::{DateTime, Utc};
+use chrono::NaiveDate;
 use finance_query::OptionContract;
 use ratatui::{
     Frame,
@@ -279,7 +279,7 @@ fn create_options_table<'a>(
                 Style::default()
             };
 
-            let change_pct = c.percent_change.unwrap_or(0.0);
+            let change_pct = c.change_percent.unwrap_or(0.0);
             let change_style = if change_pct >= 0.0 {
                 Style::default().fg(Color::Green)
             } else {
@@ -457,10 +457,8 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(popup_layout[1])[1]
 }
 
-fn format_expiration(timestamp: i64) -> String {
-    DateTime::from_timestamp(timestamp, 0)
-        .map(|dt: DateTime<Utc>| dt.format("%b %d").to_string())
-        .unwrap_or_else(|| "N/A".to_string())
+fn format_expiration(date: NaiveDate) -> String {
+    date.format("%b %d").to_string()
 }
 
 fn format_price(price: Option<f64>) -> String {
@@ -469,12 +467,12 @@ fn format_price(price: Option<f64>) -> String {
         .unwrap_or_else(|| "-".to_string())
 }
 
-fn format_volume(vol: Option<i64>) -> String {
+fn format_volume(vol: Option<f64>) -> String {
     vol.map(|v| {
-        if v >= 1_000_000 {
-            format!("{:.1}M", v as f64 / 1_000_000.0)
-        } else if v >= 1_000 {
-            format!("{:.1}K", v as f64 / 1_000.0)
+        if v >= 1_000_000.0 {
+            format!("{:.1}M", v / 1_000_000.0)
+        } else if v >= 1_000.0 {
+            format!("{:.1}K", v / 1_000.0)
         } else {
             v.to_string()
         }

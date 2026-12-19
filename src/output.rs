@@ -80,3 +80,16 @@ pub fn print_info(msg: &str) {
 pub fn print_success(msg: &str) {
     println!("{} {}", "✓".green().bold(), msg);
 }
+
+/// Format a news publication time as relative age ("N/A" when unknown)
+pub fn format_news_time(published_at: Option<i64>) -> String {
+    let Some(ts) = published_at else {
+        return "N/A".to_string();
+    };
+    let secs = (chrono::Utc::now().timestamp() - ts).max(0);
+    match secs {
+        s if s < 3600 => format!("{} minutes ago", s / 60),
+        s if s < 86_400 => format!("{} hours ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
+}

@@ -70,7 +70,7 @@ pub async fn execute(args: ProfileArgs) -> Result<()> {
             industry: p.industry.clone(),
             employees: p.full_time_employees,
             website: p.website.clone(),
-            address: p.address1.clone(),
+            address: p.address_line1.clone(),
             city: p.city.clone(),
             state: p.state.clone(),
             country: p.country.clone(),

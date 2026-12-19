@@ -464,7 +464,7 @@ impl App {
 
         let tickers = crate::lang::tickers(symbols).await?;
         let result = tickers
-            .spark(Interval::FiveMinutes, TimeRange::OneDay)
+            .sparks(Interval::FiveMinutes, TimeRange::OneDay)
             .await?;
 
         for (symbol, spark) in result.sparks {

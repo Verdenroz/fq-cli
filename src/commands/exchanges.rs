@@ -36,7 +36,7 @@ pub async fn execute(args: ExchangesArgs) -> Result<()> {
         .map(|e| ExchangeDisplay {
             country: e.country.clone(),
             market: e.market.clone(),
-            suffix: e.suffix.clone(),
+            suffix: e.suffix.clone().unwrap_or_default(),
             delay: e.delay.clone(),
             data_provider: e.data_provider.clone(),
         })

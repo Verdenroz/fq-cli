@@ -1018,138 +1018,142 @@ impl App {
 fn build_indicator(def: &IndicatorDef, params: &[f64]) -> Result<Indicator> {
     match def.code {
         // Moving Averages
-        "sma" => Ok(Indicator::Sma(
+        "sma" => Ok(Indicator::sma(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "ema" => Ok(Indicator::Ema(
+        "ema" => Ok(Indicator::ema(
             params.first().copied().unwrap_or(12.0) as usize
         )),
-        "wma" => Ok(Indicator::Wma(
+        "wma" => Ok(Indicator::wma(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "dema" => Ok(Indicator::Dema(
+        "dema" => Ok(Indicator::dema(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "tema" => Ok(Indicator::Tema(
+        "tema" => Ok(Indicator::tema(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "hma" => Ok(Indicator::Hma(
+        "hma" => Ok(Indicator::hma(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "vwma" => Ok(Indicator::Vwma(
+        "vwma" => Ok(Indicator::vwma(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "alma" => Ok(Indicator::Alma {
-            period: params.first().copied().unwrap_or(9.0) as usize,
-            offset: params.get(1).copied().unwrap_or(0.85),
-            sigma: params.get(2).copied().unwrap_or(6.0),
-        }),
-        "mcginley" => Ok(Indicator::McginleyDynamic(
+        "alma" => Ok(Indicator::alma(
+            params.first().copied().unwrap_or(9.0) as usize,
+            params.get(1).copied().unwrap_or(0.85),
+            params.get(2).copied().unwrap_or(6.0),
+        )),
+        "mcginley" => Ok(Indicator::mcginley_dynamic(
             params.first().copied().unwrap_or(14.0) as usize,
         )),
 
         // Oscillators
-        "rsi" => Ok(Indicator::Rsi(
+        "rsi" => Ok(Indicator::rsi(
             params.first().copied().unwrap_or(14.0) as usize
         )),
-        "stochastic" => Ok(Indicator::Stochastic {
-            k_period: params.first().copied().unwrap_or(14.0) as usize,
-            k_slow: params.get(1).copied().unwrap_or(3.0) as usize,
-            d_period: params.get(2).copied().unwrap_or(3.0) as usize,
-        }),
-        "stochrsi" => Ok(Indicator::StochasticRsi {
-            rsi_period: params.first().copied().unwrap_or(14.0) as usize,
-            stoch_period: params.get(1).copied().unwrap_or(14.0) as usize,
-            k_period: params.get(2).copied().unwrap_or(3.0) as usize,
-            d_period: params.get(3).copied().unwrap_or(3.0) as usize,
-        }),
-        "cci" => Ok(Indicator::Cci(
+        "stochastic" => Ok(Indicator::stochastic(
+            params.first().copied().unwrap_or(14.0) as usize,
+            params.get(1).copied().unwrap_or(3.0) as usize,
+            params.get(2).copied().unwrap_or(3.0) as usize,
+        )),
+        "stochrsi" => Ok(Indicator::stochastic_rsi(
+            params.first().copied().unwrap_or(14.0) as usize,
+            params.get(1).copied().unwrap_or(14.0) as usize,
+            params.get(2).copied().unwrap_or(3.0) as usize,
+            params.get(3).copied().unwrap_or(3.0) as usize,
+        )),
+        "cci" => Ok(Indicator::cci(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "williams_r" => Ok(Indicator::WilliamsR(
+        "williams_r" => Ok(Indicator::williams_r(
             params.first().copied().unwrap_or(14.0) as usize,
         )),
-        "roc" => Ok(Indicator::Roc(
+        "roc" => Ok(Indicator::roc(
             params.first().copied().unwrap_or(12.0) as usize
         )),
-        "momentum" => Ok(Indicator::Momentum(
+        "momentum" => Ok(Indicator::momentum(
             params.first().copied().unwrap_or(10.0) as usize
         )),
-        "cmo" => Ok(Indicator::Cmo(
+        "cmo" => Ok(Indicator::cmo(
             params.first().copied().unwrap_or(14.0) as usize
         )),
-        "ao" => Ok(Indicator::AwesomeOscillator {
-            fast: params.first().copied().unwrap_or(5.0) as usize,
-            slow: params.get(1).copied().unwrap_or(34.0) as usize,
-        }),
-        "mfi" => Ok(Indicator::Mfi(
+        "ao" => Ok(Indicator::awesome_oscillator(
+            params.first().copied().unwrap_or(5.0) as usize,
+            params.get(1).copied().unwrap_or(34.0) as usize,
+        )),
+        "mfi" => Ok(Indicator::mfi(
             params.first().copied().unwrap_or(14.0) as usize
         )),
 
         // Trend
-        "macd" => Ok(Indicator::Macd {
-            fast: params.first().copied().unwrap_or(12.0) as usize,
-            slow: params.get(1).copied().unwrap_or(26.0) as usize,
-            signal: params.get(2).copied().unwrap_or(9.0) as usize,
-        }),
-        "adx" => Ok(Indicator::Adx(
+        "macd" => Ok(Indicator::macd(
+            params.first().copied().unwrap_or(12.0) as usize,
+            params.get(1).copied().unwrap_or(26.0) as usize,
+            params.get(2).copied().unwrap_or(9.0) as usize,
+        )),
+        "adx" => Ok(Indicator::adx(
             params.first().copied().unwrap_or(14.0) as usize
         )),
-        "aroon" => Ok(Indicator::Aroon(
+        "aroon" => Ok(Indicator::aroon(
             params.first().copied().unwrap_or(25.0) as usize
         )),
-        "supertrend" => Ok(Indicator::Supertrend {
-            period: params.first().copied().unwrap_or(10.0) as usize,
-            multiplier: params.get(1).copied().unwrap_or(3.0),
-        }),
-        "psar" => Ok(Indicator::ParabolicSar {
-            step: params.first().copied().unwrap_or(0.02),
-            max: params.get(1).copied().unwrap_or(0.2),
-        }),
-        "ichimoku" => Ok(Indicator::Ichimoku {
-            conversion: params.first().copied().unwrap_or(9.0) as usize,
-            base: params.get(1).copied().unwrap_or(26.0) as usize,
-            lagging: params.get(2).copied().unwrap_or(52.0) as usize,
-            displacement: params.get(3).copied().unwrap_or(26.0) as usize,
-        }),
-        "coppock" => Ok(Indicator::CoppockCurve {
-            wma_period: params.first().copied().unwrap_or(10.0) as usize,
-            long_roc: params.get(1).copied().unwrap_or(14.0) as usize,
-            short_roc: params.get(2).copied().unwrap_or(11.0) as usize,
-        }),
+        "supertrend" => Ok(Indicator::supertrend(
+            params.first().copied().unwrap_or(10.0) as usize,
+            params.get(1).copied().unwrap_or(3.0),
+        )),
+        "psar" => Ok(Indicator::parabolic_sar(
+            params.first().copied().unwrap_or(0.02),
+            params.get(1).copied().unwrap_or(0.2),
+        )),
+        "ichimoku" => {
+            let base = params.get(1).copied().unwrap_or(26.0) as usize;
+            Ok(Indicator::ichimoku(
+                params.first().copied().unwrap_or(9.0) as usize,
+                base,
+                params.get(2).copied().unwrap_or(52.0) as usize,
+                base,
+                params.get(3).copied().unwrap_or(26.0) as usize,
+            ))
+        }
+        "coppock" => Ok(Indicator::coppock_curve(
+            params.get(1).copied().unwrap_or(14.0) as usize,
+            params.get(2).copied().unwrap_or(11.0) as usize,
+            params.first().copied().unwrap_or(10.0) as usize,
+        )),
 
         // Volatility
-        "bollinger" => Ok(Indicator::Bollinger {
-            period: params.first().copied().unwrap_or(20.0) as usize,
-            std_dev: params.get(1).copied().unwrap_or(2.0),
-        }),
-        "atr" => Ok(Indicator::Atr(
+        "bollinger" => Ok(Indicator::bollinger_bands(
+            params.first().copied().unwrap_or(20.0) as usize,
+            params.get(1).copied().unwrap_or(2.0),
+        )),
+        "atr" => Ok(Indicator::atr(
             params.first().copied().unwrap_or(14.0) as usize
         )),
-        "tr" => Ok(Indicator::TrueRange),
-        "keltner" => Ok(Indicator::KeltnerChannels {
-            period: params.first().copied().unwrap_or(20.0) as usize,
-            multiplier: params.get(1).copied().unwrap_or(2.0),
-            atr_period: params.get(2).copied().unwrap_or(10.0) as usize,
-        }),
-        "donchian" => Ok(Indicator::DonchianChannels(
+        "tr" => Ok(Indicator::true_range()),
+        "keltner" => Ok(Indicator::keltner_channels(
+            params.first().copied().unwrap_or(20.0) as usize,
+            params.get(2).copied().unwrap_or(10.0) as usize,
+            params.get(1).copied().unwrap_or(2.0),
+        )),
+        "donchian" => Ok(Indicator::donchian_channels(
             params.first().copied().unwrap_or(20.0) as usize,
         )),
-        "chop" => Ok(Indicator::ChoppinessIndex(
+        "chop" => Ok(Indicator::choppiness_index(
             params.first().copied().unwrap_or(14.0) as usize,
         )),
 
         // Volume
-        "obv" => Ok(Indicator::Obv),
-        "vwap" => Ok(Indicator::Vwap),
-        "cmf" => Ok(Indicator::Cmf(
+        "obv" => Ok(Indicator::obv()),
+        "vwap" => Ok(Indicator::vwap()),
+        "cmf" => Ok(Indicator::cmf(
             params.first().copied().unwrap_or(20.0) as usize
         )),
-        "chaikin" => Ok(Indicator::ChaikinOscillator),
-        "ad" => Ok(Indicator::AccumulationDistribution),
+        "chaikin" => Ok(Indicator::chaikin_oscillator()),
+        "ad" => Ok(Indicator::accumulation_distribution()),
         "bop" => {
             let period = params.first().copied().unwrap_or(0.0) as usize;
-            Ok(Indicator::BalanceOfPower(if period == 0 {
+            Ok(Indicator::balance_of_power(if period == 0 {
                 None
             } else {
                 Some(period)

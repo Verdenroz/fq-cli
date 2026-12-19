@@ -15,7 +15,7 @@ pub struct RecommendationsArgs {
 
 pub async fn execute(args: RecommendationsArgs) -> Result<()> {
     let ticker = crate::lang::ticker(&args.symbol).await?;
-    let recommendations = ticker.recommendations(args.limit).await?;
+    let recommendations = ticker.similar_symbols(args.limit).await?;
 
     if recommendations.recommendations.is_empty() {
         output::print_info(&format!("No recommendations found for {}", args.symbol));

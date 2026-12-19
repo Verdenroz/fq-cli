@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use super::ResultsApp;
-use super::format::{format_ratio, metric_line, return_color};
+use super::format::{format_or_dash, format_ratio, metric_line, return_color};
 
 pub(super) fn next_optimize_metric(m: OptimizeMetric) -> OptimizeMetric {
     match m {
@@ -32,7 +32,7 @@ fn metric_score_display(metric: OptimizeMetric, result: &BacktestResult) -> (Str
         ),
         OptimizeMetric::TotalReturn => (
             "Return".to_string(),
-            format!("{:+.2}%", result.metrics.total_return_pct),
+            format!("{:+.2}%", result.metrics.total_return * 100.0),
         ),
         OptimizeMetric::SortinoRatio => (
             "Sortino".to_string(),
@@ -48,11 +48,11 @@ fn metric_score_display(metric: OptimizeMetric, result: &BacktestResult) -> (Str
         ),
         OptimizeMetric::WinRate => (
             "Win Rate".to_string(),
-            format!("{:.1}%", result.metrics.win_rate * 100.0),
+            format_or_dash(result.metrics.win_rate, |r| format!("{:.1}%", r * 100.0)),
         ),
         OptimizeMetric::MinDrawdown => (
             "Drawdown".to_string(),
-            format!("{:.2}%", result.metrics.max_drawdown_pct * 100.0),
+            format!("{:.2}%", result.metrics.max_drawdown * 100.0),
         ),
         _ => ("Score".to_string(), "N/A".to_string()),
     }
@@ -98,7 +98,7 @@ pub(super) fn render_optimizer_results(
         metric_line(&format!("Best {}", best_metric_label), &best_metric_value),
         metric_line(
             "Best Return",
-            &format!("{:+.2}%", best.result.metrics.total_return_pct),
+            &format!("{:+.2}%", best.result.metrics.total_return * 100.0),
         ),
     ];
 
@@ -128,7 +128,7 @@ pub(super) fn render_optimizer_results(
                 .collect();
             parts.sort();
             let p_str = parts.join(" ");
-            let ret_color = return_color(res.result.metrics.total_return_pct);
+            let ret_color = return_color(res.result.metrics.total_return);
 
             let (col_label, col_value) = metric_score_display(opt_metric, &res.result);
             ListItem::new(Line::from(vec![
@@ -144,7 +144,7 @@ pub(super) fn render_optimizer_results(
                 Span::styled(col_value, Style::default().fg(Color::Cyan)),
                 Span::styled(" Ret: ", Style::default().fg(Color::DarkGray)),
                 Span::styled(
-                    format!("{:+.2}%", res.result.metrics.total_return_pct),
+                    format!("{:+.2}%", res.result.metrics.total_return * 100.0),
                     Style::default().fg(ret_color),
                 ),
             ]))
@@ -194,9 +194,9 @@ pub(super) fn render_walk_forward_results(
             "OOS Consistency",
             &format!("{:.1}%", wf.consistency_ratio * 100.0),
         ),
-        metric_line("Agg Return", &format!("{:+.2}%", m.total_return_pct)),
+        metric_line("Agg Return", &format!("{:+.2}%", m.total_return * 100.0)),
         metric_line("Agg Sharpe", &format_ratio(m.sharpe_ratio)),
-        metric_line("Agg Max DD", &format!("{:.2}%", m.max_drawdown_pct * 100.0)),
+        metric_line("Agg Max DD", &format!("{:.2}%", m.max_drawdown * 100.0)),
     ];
 
     let summary = Paragraph::new(summary_lines)
@@ -216,8 +216,8 @@ pub(super) fn render_walk_forward_results(
         .skip(app.scroll)
         .take(split[1].height.saturating_sub(2) as usize)
         .map(|w| {
-            let is_ret = w.in_sample.metrics.total_return_pct;
-            let oos_ret = w.out_of_sample.metrics.total_return_pct;
+            let is_ret = w.in_sample.metrics.total_return * 100.0;
+            let oos_ret = w.out_of_sample.metrics.total_return * 100.0;
             let mut parts: Vec<String> = w
                 .optimized_params
                 .iter()
@@ -227,7 +227,7 @@ pub(super) fn render_walk_forward_results(
             let params_str = parts.join(" ");
 
             let oos_sharpe = w.out_of_sample.metrics.sharpe_ratio;
-            let oos_dd = w.out_of_sample.metrics.max_drawdown_pct * 100.0;
+            let oos_dd = w.out_of_sample.metrics.max_drawdown * 100.0;
             ListItem::new(Line::from(vec![
                 Span::styled(
                     format!(" W{:<2} ", w.window + 1),
@@ -246,9 +246,9 @@ pub(super) fn render_walk_forward_results(
                 Span::styled("  Sh:", Style::default().fg(Color::DarkGray)),
                 Span::styled(
                     format!(" {}", format_ratio(oos_sharpe)),
-                    Style::default().fg(if oos_sharpe >= 1.0 {
+                    Style::default().fg(if oos_sharpe.unwrap_or(0.0) >= 1.0 {
                         Color::Green
-                    } else if oos_sharpe >= 0.0 {
+                    } else if oos_sharpe.unwrap_or(0.0) >= 0.0 {
                         Color::Yellow
                     } else {
                         Color::Red

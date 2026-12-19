@@ -43,9 +43,12 @@ pub(super) fn render_news(f: &mut Frame, app: &App, area: Rect) {
             let content = vec![
                 Line::from(vec![Span::styled(&article.title, title_style)]),
                 Line::from(vec![
-                    Span::styled(&article.source, meta_style),
+                    Span::styled(article.source.as_deref().unwrap_or("N/A"), meta_style),
                     Span::styled(" • ", meta_style),
-                    Span::styled(&article.time, meta_style),
+                    Span::styled(
+                        crate::output::format_news_time(article.published_at),
+                        meta_style,
+                    ),
                 ]),
                 Line::from(""),
             ];

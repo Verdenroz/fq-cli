@@ -39,6 +39,7 @@ fn interval_rank(interval: Interval) -> usize {
         Interval::OneWeek => 9,
         Interval::OneMonth => 10,
         Interval::ThreeMonths => 11,
+        _ => usize::MAX,
     }
 }
 

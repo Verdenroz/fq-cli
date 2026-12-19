@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
 use finance_query::Interval;
-use finance_query::backtesting::condition::HtfIndicatorSpec;
-use finance_query::backtesting::{Signal, Strategy, StrategyContext};
+use finance_query::backtesting::condition::{Condition, HtfIndicatorSpec};
+use finance_query::backtesting::refs::htf;
+use finance_query::backtesting::{Result, Signal, Strategy, StrategyContext};
 use finance_query::indicators::Indicator;
 
 use super::types::{
@@ -104,9 +105,8 @@ impl Strategy for DynamicStrategy {
         &self.name
     }
 
-    fn required_indicators(&self) -> Vec<(String, Indicator)> {
+    fn required_indicators(&self) -> Vec<Indicator> {
         let mut result = Vec::new();
-        let mut seen = HashSet::new();
 
         let groups: [Option<&ConditionGroup>; 7] = [
             Some(&self.entry),
@@ -121,9 +121,9 @@ impl Strategy for DynamicStrategy {
         for group in groups.into_iter().flatten() {
             for cond in &group.conditions {
                 if cond.htf_interval.is_none() {
-                    collect_indicator(&cond.indicator, &mut result, &mut seen);
+                    collect_indicator(&cond.indicator, &mut result);
                     if let CompareTarget::Indicator(ref other) = cond.target {
-                        collect_indicator(other, &mut result, &mut seen);
+                        collect_indicator(other, &mut result);
                     }
                 }
             }
@@ -165,7 +165,7 @@ impl Strategy for DynamicStrategy {
         self.warmup_bars
     }
 
-    fn on_candle(&self, ctx: &StrategyContext) -> Signal {
+    fn on_candle(&self, ctx: &StrategyContext) -> Result<Signal> {
         let price = ctx.close();
         let ts = ctx.timestamp();
         let has_pos = ctx.has_position();
@@ -176,23 +176,23 @@ impl Strategy for DynamicStrategy {
         // Priority 1: full exit (not gated by regime filter).
         if has_pos {
             if ctx.is_long() && eval_group(&self.exit, ctx) {
-                return Signal::exit(ts, price).tag("exit");
+                return Ok(Signal::exit(ts, price).tag("exit"));
             }
             if ctx.is_short()
                 && let Some(ref sx) = self.short_exit
                 && eval_group(sx, ctx)
             {
-                return Signal::exit(ts, price).tag("short_exit");
+                return Ok(Signal::exit(ts, price).tag("short_exit"));
             }
 
             // Priority 2: partial exit (scale-out).
             if !self.scale_out.conditions.is_empty() && eval_group(&self.scale_out, ctx) {
-                return Signal::scale_out(self.scale_out_fraction, ts, price).tag("scale_out");
+                return Ok(Signal::scale_out(ts, price, self.scale_out_fraction)?.tag("scale_out"));
             }
 
             // Priority 3: add to position (scale-in).
             if !self.scale_in.conditions.is_empty() && eval_group(&self.scale_in, ctx) {
-                return Signal::scale_in(self.scale_in_fraction, ts, price).tag("scale_in");
+                return Ok(Signal::scale_in(ts, price, self.scale_in_fraction)?.tag("scale_in"));
             }
         } else if regime_ok {
             if eval_group(&self.entry, ctx) {
@@ -214,15 +214,15 @@ impl Strategy for DynamicStrategy {
                     sig = sig.expires_in_bars(n);
                 }
                 if let Some(sl) = self.entry_bracket_sl {
-                    sig = sig.stop_loss(sl);
+                    sig = sig.stop_loss(sl)?;
                 }
                 if let Some(tp) = self.entry_bracket_tp {
-                    sig = sig.take_profit(tp);
+                    sig = sig.take_profit(tp)?;
                 }
                 if let Some(tr) = self.entry_bracket_trail {
-                    sig = sig.trailing_stop(tr);
+                    sig = sig.trailing_stop(tr)?;
                 }
-                return sig;
+                return Ok(sig);
             }
             if let Some(ref se) = self.short_entry
                 && eval_group(se, ctx)
@@ -242,19 +242,19 @@ impl Strategy for DynamicStrategy {
                     sig = sig.expires_in_bars(n);
                 }
                 if let Some(sl) = self.short_bracket_sl {
-                    sig = sig.stop_loss(sl);
+                    sig = sig.stop_loss(sl)?;
                 }
                 if let Some(tp) = self.short_bracket_tp {
-                    sig = sig.take_profit(tp);
+                    sig = sig.take_profit(tp)?;
                 }
                 if let Some(tr) = self.short_bracket_trail {
-                    sig = sig.trailing_stop(tr);
+                    sig = sig.trailing_stop(tr)?;
                 }
-                return sig;
+                return Ok(sig);
             }
         }
 
-        Signal::hold()
+        Ok(Signal::hold())
     }
 }
 
@@ -383,7 +383,7 @@ fn price_action_value(code: &str, ctx: &StrategyContext) -> Option<f64> {
         "open" => Some(ctx.open()),
         "high" => Some(ctx.high()),
         "low" => Some(ctx.low()),
-        "volume" => Some(ctx.volume() as f64),
+        "volume" => Some(ctx.volume()),
         "typical_price" => {
             let c = ctx.current_candle();
             Some((c.high + c.low + c.close) / 3.0)
@@ -428,7 +428,7 @@ fn price_action_prev(code: &str, ctx: &StrategyContext) -> Option<f64> {
         "open" => Some(prev.open),
         "high" => Some(prev.high),
         "low" => Some(prev.low),
-        "volume" => Some(prev.volume as f64),
+        "volume" => Some(prev.volume),
         "typical_price" => Some((prev.high + prev.low + prev.close) / 3.0),
         "median_price" => Some((prev.high + prev.low) / 2.0),
         "candle_range" => Some(prev.high - prev.low),
@@ -497,244 +497,118 @@ fn htf_indicator_key(interval: Interval, ind: &BuiltIndicator) -> String {
     format!("htf_{}_{}", interval.as_str(), indicator_key(ind))
 }
 
-/// Compute the context key string for a `BuiltIndicator`.
-///
-/// These key formats must exactly match what the library's `IndicatorRef`
-/// implementations produce (see `src/backtesting/refs/` and `src/backtesting/engine/`).
 fn indicator_key(ind: &BuiltIndicator) -> String {
-    let p = |i: usize| ind.param_values.get(i).copied().unwrap_or(0.0) as usize;
-    let pf = |i: usize| ind.param_values.get(i).copied().unwrap_or(0.0);
-    let out = ind.output.as_deref().unwrap_or("");
+    let Some(lib_ind) = indicator_to_lib(ind) else {
+        let p0 = ind.param_values.first().copied().unwrap_or(0.0) as usize;
+        return format!("{}_{}", ind.indicator.code, p0);
+    };
+    lib_ind.key(output_index(ind)).unwrap_or_default()
+}
 
-    match ind.indicator.code {
-        // Moving averages — single-value
-        "sma" => format!("sma_{}", p(0)),
-        "ema" => format!("ema_{}", p(0)),
-        "wma" => format!("wma_{}", p(0)),
-        "dema" => format!("dema_{}", p(0)),
-        "tema" => format!("tema_{}", p(0)),
-        "hma" => format!("hma_{}", p(0)),
-        "vwma" => format!("vwma_{}", p(0)),
-        "mcginley" => format!("mcginley_{}", p(0)),
-        "alma" => format!("alma_{}_{}_{}", p(0), pf(1), pf(2)),
-        // Momentum — single-value
-        "rsi" => format!("rsi_{}", p(0)),
-        "cci" => format!("cci_{}", p(0)),
-        "williams_r" => format!("williams_r_{}", p(0)),
-        "cmo" => format!("cmo_{}", p(0)),
-        "momentum" => format!("momentum_{}", p(0)),
-        "roc" => format!("roc_{}", p(0)),
-        // Trend — single-value
-        "adx" => format!("adx_{}", p(0)),
-        // Volatility — single-value
-        "atr" => format!("atr_{}", p(0)),
-        "true_range" => "true_range".to_string(),
-        // Volume — single-value
-        "mfi" => format!("mfi_{}", p(0)),
-        "cmf" => format!("cmf_{}", p(0)),
-        "obv" => "obv".to_string(),
-        "vwap" => "vwap".to_string(),
-        "chaikin_osc" => "chaikin_osc".to_string(),
-        // Multi-output: MACD (default = MACD line)
-        "macd" => match out {
-            "signal" => format!("macd_signal_{}_{}_{}", p(0), p(1), p(2)),
-            "histogram" => format!("macd_histogram_{}_{}_{}", p(0), p(1), p(2)),
-            _ => format!("macd_line_{}_{}_{}", p(0), p(1), p(2)),
-        },
-        // Multi-output: Bollinger Bands (default = middle band)
-        "bollinger" => match out {
-            "upper" => format!("bollinger_upper_{}_{}", p(0), pf(1)),
-            "lower" => format!("bollinger_lower_{}_{}", p(0), pf(1)),
-            _ => format!("bollinger_middle_{}_{}", p(0), pf(1)),
-        },
-        // Multi-output: Donchian Channels (default = middle)
-        "donchian" => match out {
-            "upper" => format!("donchian_upper_{}", p(0)),
-            "lower" => format!("donchian_lower_{}", p(0)),
-            _ => format!("donchian_middle_{}", p(0)),
-        },
-        // SuperTrend — single value track (trend value line)
-        "supertrend" => format!("supertrend_value_{}_{}", p(0), pf(1)),
-        // Stochastic (default = %K)
-        "stochastic" => match out {
-            "d" => format!("stochastic_d_{}_{}_{}", p(0), p(1), p(2)),
-            _ => format!("stochastic_k_{}_{}_{}", p(0), p(1), p(2)),
-        },
-        // Stochastic RSI (default = %K)
-        "stochastic_rsi" => match out {
-            "d" => format!("stoch_rsi_d_{}_{}_{}_{}", p(0), p(1), p(2), p(3)),
-            _ => format!("stoch_rsi_k_{}_{}_{}_{}", p(0), p(1), p(2), p(3)),
-        },
-        // Aroon (default = up line)
-        "aroon" => match out {
-            "down" => format!("aroon_down_{}", p(0)),
-            _ => format!("aroon_up_{}", p(0)),
-        },
-        // Oscillators — single-value
-        "awesome_oscillator" => format!("ao_{}_{}", p(0), p(1)),
-        "coppock_curve" => format!("coppock_{}_{}_{}", p(0), p(1), p(2)),
-        // Trend — single-value
-        "parabolic_sar" => format!("psar_{}_{}", pf(0), pf(1)),
-        // Multi-output: Ichimoku Cloud (default = conversion line)
-        "ichimoku" => {
-            let suffix = format!("{}_{}_{}_{}", p(0), p(1), p(2), p(3));
-            match out {
-                "base" => format!("ichimoku_base_{}", suffix),
-                "leading_a" => format!("ichimoku_leading_a_{}", suffix),
-                "leading_b" => format!("ichimoku_leading_b_{}", suffix),
-                "lagging" => format!("ichimoku_lagging_{}", suffix),
-                _ => format!("ichimoku_conversion_{}", suffix),
-            }
-        }
-        // Volatility — single-value
-        "choppiness_index" => format!("chop_{}", p(0)),
-        // Multi-output: Keltner Channels (default = middle)
-        "keltner" => match out {
-            "upper" => format!("keltner_upper_{}_{}_{}", p(0), pf(1), p(2)),
-            "lower" => format!("keltner_lower_{}_{}_{}", p(0), pf(1), p(2)),
-            _ => format!("keltner_middle_{}_{}_{}", p(0), pf(1), p(2)),
-        },
-        // Volume — single-value
-        "accumulation_distribution" => "ad".to_string(),
-        "balance_of_power" => {
-            let period = p(0);
-            if period > 0 {
-                format!("bop_{}", period)
-            } else {
-                "bop".to_string()
-            }
-        }
-        // Momentum — single-value (BullBearPower computes both; use code to select line)
-        "bull_power" => format!("bull_power_{}", p(0)),
-        "bear_power" => format!("bear_power_{}", p(0)),
-        "elder_bull" => format!("elder_bull_{}", p(0)),
-        "elder_bear" => format!("elder_bear_{}", p(0)),
-        // Fallback: best-effort (also handles relative_volume_{n})
-        other => format!("{}_{}", other, p(0)),
+fn output_index(ind: &BuiltIndicator) -> usize {
+    let out = ind.output.as_deref().unwrap_or("");
+    match (ind.indicator.code, out) {
+        ("macd", "signal") | ("stochastic" | "stochastic_rsi", "d") | ("aroon", "down") => 1,
+        ("macd", "histogram") => 2,
+        ("bollinger" | "donchian" | "keltner", "lower") => 2,
+        ("bollinger" | "donchian" | "keltner", "upper") => 0,
+        ("bollinger" | "donchian" | "keltner", _) => 1,
+        ("ichimoku", "base") => 1,
+        ("ichimoku", "leading_a") => 2,
+        ("ichimoku", "leading_b") => 3,
+        ("ichimoku", "lagging") => 4,
+        ("bear_power" | "elder_bear", _) => 1,
+        _ => 0,
     }
 }
 
-/// Map a `BuiltIndicator` to the `(key, Indicator)` pair needed for
+/// Map a `BuiltIndicator` to the `Indicator` needed for
 /// `required_indicators()`. Returns `None` for price-action codes (no pre-computation
 /// needed) and for unrecognised codes.
-fn indicator_to_lib(ind: &BuiltIndicator) -> Option<(String, Indicator)> {
+fn indicator_to_lib(ind: &BuiltIndicator) -> Option<Indicator> {
     let p = |i: usize| ind.param_values.get(i).copied().unwrap_or(0.0) as usize;
     let pf = |i: usize| ind.param_values.get(i).copied().unwrap_or(0.0);
-    let key = indicator_key(ind);
-
     let lib_ind = match ind.indicator.code {
         // Price action — computed directly from ctx, no pre-computation needed
         "close" | "open" | "high" | "low" | "volume" | "typical_price" | "median_price"
         | "candle_range" | "candle_body" | "is_bullish" | "is_bearish" | "price_change_pct"
         | "gap_pct" => return None,
         // Moving averages
-        "sma" => Indicator::Sma(p(0)),
-        "ema" => Indicator::Ema(p(0)),
-        "wma" => Indicator::Wma(p(0)),
-        "dema" => Indicator::Dema(p(0)),
-        "tema" => Indicator::Tema(p(0)),
-        "hma" => Indicator::Hma(p(0)),
-        "vwma" => Indicator::Vwma(p(0)),
-        "mcginley" => Indicator::McginleyDynamic(p(0)),
-        "alma" => Indicator::Alma {
-            period: p(0),
-            offset: pf(1),
-            sigma: pf(2),
-        },
+        "sma" => Indicator::sma(p(0)),
+        "ema" => Indicator::ema(p(0)),
+        "wma" => Indicator::wma(p(0)),
+        "dema" => Indicator::dema(p(0)),
+        "tema" => Indicator::tema(p(0)),
+        "hma" => Indicator::hma(p(0)),
+        "vwma" => Indicator::vwma(p(0)),
+        "mcginley" => Indicator::mcginley_dynamic(p(0)),
+        "alma" => Indicator::alma(p(0), pf(1), pf(2)),
         // Momentum oscillators
-        "rsi" => Indicator::Rsi(p(0)),
-        "cci" => Indicator::Cci(p(0)),
-        "williams_r" => Indicator::WilliamsR(p(0)),
-        "cmo" => Indicator::Cmo(p(0)),
-        "momentum" => Indicator::Momentum(p(0)),
-        "roc" => Indicator::Roc(p(0)),
-        "awesome_oscillator" => Indicator::AwesomeOscillator {
-            fast: p(0),
-            slow: p(1),
-        },
-        "coppock_curve" => Indicator::CoppockCurve {
-            wma_period: p(0),
-            long_roc: p(1),
-            short_roc: p(2),
-        },
+        "rsi" => Indicator::rsi(p(0)),
+        "cci" => Indicator::cci(p(0)),
+        "williams_r" => Indicator::williams_r(p(0)),
+        "cmo" => Indicator::cmo(p(0)),
+        "momentum" => Indicator::momentum(p(0)),
+        "roc" => Indicator::roc(p(0)),
+        "awesome_oscillator" => Indicator::awesome_oscillator(p(0), p(1)),
+        "coppock_curve" => Indicator::coppock_curve(p(1), p(2), p(0)),
         // Trend
-        "adx" => Indicator::Adx(p(0)),
-        "aroon" => Indicator::Aroon(p(0)),
-        "macd" => Indicator::Macd {
-            fast: p(0),
-            slow: p(1),
-            signal: p(2),
-        },
-        "supertrend" => Indicator::Supertrend {
-            period: p(0),
-            multiplier: pf(1),
-        },
-        "parabolic_sar" => Indicator::ParabolicSar {
-            step: pf(0),
-            max: pf(1),
-        },
-        "ichimoku" => Indicator::Ichimoku {
-            conversion: p(0),
-            base: p(1),
-            lagging: p(2),
-            displacement: p(3),
-        },
+        "adx" => Indicator::adx(p(0)),
+        "aroon" => Indicator::aroon(p(0)),
+        "macd" => Indicator::macd(p(0), p(1), p(2)),
+        "supertrend" => Indicator::supertrend(p(0), pf(1)),
+        "parabolic_sar" => Indicator::parabolic_sar(pf(0), pf(1)),
+        "ichimoku" => Indicator::ichimoku(p(0), p(1), p(1) * 2, p(2), p(3)),
         // Volatility
-        "atr" => Indicator::Atr(p(0)),
-        "true_range" => Indicator::TrueRange,
-        "bollinger" => Indicator::Bollinger {
-            period: p(0),
-            std_dev: pf(1),
-        },
-        "donchian" => Indicator::DonchianChannels(p(0)),
-        "keltner" => Indicator::KeltnerChannels {
-            period: p(0),
-            multiplier: pf(1),
-            atr_period: p(2),
-        },
-        "choppiness_index" => Indicator::ChoppinessIndex(p(0)),
+        "atr" => Indicator::atr(p(0)),
+        "true_range" => Indicator::true_range(),
+        "bollinger" => Indicator::bollinger_bands(p(0), pf(1)),
+        "donchian" => Indicator::donchian_channels(p(0)),
+        "keltner" => Indicator::keltner_channels(p(0), p(2), pf(1)),
+        "choppiness_index" => Indicator::choppiness_index(p(0)),
         // Volume
-        "mfi" => Indicator::Mfi(p(0)),
-        "cmf" => Indicator::Cmf(p(0)),
-        "obv" => Indicator::Obv,
-        "vwap" => Indicator::Vwap,
-        "chaikin_osc" => Indicator::ChaikinOscillator,
-        "accumulation_distribution" => Indicator::AccumulationDistribution,
+        "mfi" => Indicator::mfi(p(0)),
+        "cmf" => Indicator::cmf(p(0)),
+        "obv" => Indicator::obv(),
+        "vwap" => Indicator::vwap(),
+        "chaikin_osc" => Indicator::chaikin_oscillator(),
+        "accumulation_distribution" => Indicator::accumulation_distribution(),
         "balance_of_power" => {
             let period = p(0);
-            Indicator::BalanceOfPower(if period > 0 { Some(period) } else { None })
+            Indicator::balance_of_power(if period > 0 { Some(period) } else { None })
         }
         // Stochastic
-        "stochastic" => Indicator::Stochastic {
-            k_period: p(0),
-            k_slow: p(1),
-            d_period: p(2),
-        },
-        "stochastic_rsi" => Indicator::StochasticRsi {
-            rsi_period: p(0),
-            stoch_period: p(1),
-            k_period: p(2),
-            d_period: p(3),
-        },
-        // Power indicators — BullBearPower computes both bull and bear lines
-        "bull_power" | "bear_power" => Indicator::BullBearPower(p(0)),
-        // Elder Ray — same computation, different storage keys
-        "elder_bull" | "elder_bear" => Indicator::ElderRay(p(0)),
+        "stochastic" => Indicator::stochastic(p(0), p(1), p(2)),
+        "stochastic_rsi" => Indicator::stochastic_rsi(p(0), p(1), p(2), p(3)),
+        "bull_power" | "bear_power" | "elder_bull" | "elder_bear" => Indicator::elder_ray(p(0)),
         _ => return None,
     };
 
-    Some((key, lib_ind))
+    Some(lib_ind)
 }
 
-fn collect_indicator(
-    ind: &BuiltIndicator,
-    out: &mut Vec<(String, Indicator)>,
-    seen: &mut HashSet<String>,
-) {
-    if let Some((key, lib_ind)) = indicator_to_lib(ind)
-        && seen.insert(key.clone())
+fn collect_indicator(ind: &BuiltIndicator, out: &mut Vec<Indicator>) {
+    if let Some(lib_ind) = indicator_to_lib(ind)
+        && !out.contains(&lib_ind)
     {
-        out.push((key, lib_ind));
+        out.push(lib_ind);
+    }
+}
+
+#[derive(Clone)]
+struct RequiresIndicator(Indicator);
+
+impl Condition for RequiresIndicator {
+    fn evaluate(&self, _ctx: &StrategyContext) -> bool {
+        false
+    }
+
+    fn required_indicators(&self) -> Vec<Indicator> {
+        vec![self.0.clone()]
+    }
+
+    fn description(&self) -> String {
+        String::new()
     }
 }
 
@@ -744,16 +618,11 @@ fn collect_htf_indicator(
     out: &mut Vec<HtfIndicatorSpec>,
     seen: &mut HashSet<String>,
 ) {
-    if let Some((base_key, indicator)) = indicator_to_lib(ind) {
-        let htf_key = format!("htf_{}_{}", interval.as_str(), base_key);
-        if seen.insert(htf_key.clone()) {
-            out.push(HtfIndicatorSpec {
-                interval,
-                htf_key,
-                base_key,
-                indicator,
-                utc_offset_secs: 0,
-            });
+    if let Some(lib_ind) = indicator_to_lib(ind) {
+        for spec in htf(interval, RequiresIndicator(lib_ind)).htf_requirements() {
+            if seen.insert(spec.htf_key.clone()) {
+                out.push(spec);
+            }
         }
     }
 }

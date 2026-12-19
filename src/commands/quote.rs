@@ -105,7 +105,7 @@ pub async fn execute(args: QuoteArgs) -> Result<()> {
             volume: quote
                 .regular_market_volume
                 .as_ref()
-                .and_then(|v| v.raw.map(format_volume))
+                .and_then(|v| v.raw.map(|v| format_volume(v as i64)))
                 .unwrap_or_else(|| "N/A".to_string()),
             market_cap: quote
                 .market_cap

@@ -74,7 +74,7 @@ pub async fn execute(args: LookupArgs) -> Result<()> {
             name.to_string()
         };
 
-        let quote_type = quote.quote_type.as_deref().unwrap_or("N/A");
+        let quote_type = quote.quote_type.map_or("N/A", |t| t.as_str());
 
         let exchange = quote.exchange.as_deref().unwrap_or("N/A");
 

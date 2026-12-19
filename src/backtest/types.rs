@@ -518,6 +518,7 @@ pub fn bars_per_year_for_interval(interval: Interval) -> f64 {
         Interval::FiveDays | Interval::OneWeek => 52.0,
         Interval::OneMonth => 12.0,
         Interval::ThreeMonths => 4.0,
+        _ => TRADING_DAYS_PER_YEAR,
     }
 }
 /// Default walk-forward in-sample window (one trading year).

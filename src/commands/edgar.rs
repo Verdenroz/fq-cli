@@ -79,14 +79,23 @@ pub struct EdgarArgs {
     pub email: Option<String>,
 }
 
+fn parse_date(value: &str) -> Result<chrono::NaiveDate> {
+    value.parse().map_err(|_| {
+        crate::error::CliError::InvalidArgument(format!(
+            "Invalid date '{}', expected YYYY-MM-DD",
+            value
+        ))
+    })
+}
+
 pub async fn execute(args: EdgarArgs) -> Result<()> {
     let email = resolve_edgar_email(args.email)?;
 
     // Initialize EDGAR singleton
-    finance_query::edgar::init_with_config(
-        email.clone(),
-        "finance-query-cli",
-        std::time::Duration::from_secs(30),
+    finance_query::edgar::init_with(
+        finance_query::edgar::EdgarOptions::new(email.clone())
+            .app_name("finance-query-cli")
+            .timeout(std::time::Duration::from_secs(30)),
     )?;
 
     // Branch based on symbol vs search mode vs empty
@@ -99,20 +108,18 @@ pub async fn execute(args: EdgarArgs) -> Result<()> {
         }
         (None, Some(query)) => {
             // Search mode: full-text search across all filings
-            let forms: Option<Vec<&str>> = args
-                .form_type
-                .as_ref()
-                .map(|types| types.iter().map(|ft| ft.as_str()).collect());
+            let mut filters = finance_query::FilingSearchFilters::default();
+            if let Some(types) = &args.form_type {
+                filters = filters.forms(types.iter().map(|ft| ft.as_str()));
+            }
+            if let Some(date) = &args.start_date {
+                filters = filters.from(parse_date(date)?);
+            }
+            if let Some(date) = &args.end_date {
+                filters = filters.to(parse_date(date)?);
+            }
 
-            let results = finance_query::edgar::search(
-                &query,
-                forms.as_deref(),
-                args.start_date.as_deref(),
-                args.end_date.as_deref(),
-                None, // from
-                None, // size
-            )
-            .await?;
+            let results = finance_query::edgar::search(&query, &filters).await?;
 
             crate::edgar::run_search(query, results)?;
         }

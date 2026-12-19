@@ -3,7 +3,7 @@ use crate::output::{self, OutputFormat};
 use crate::parse::parse_range;
 use clap::Parser;
 use colored::Colorize;
-use finance_query::EventKind;
+use finance_query::{CalendarEvent, EventKind, TimeRange};
 
 #[derive(Parser)]
 pub struct CalendarArgs {
@@ -25,7 +25,15 @@ pub async fn execute(args: CalendarArgs) -> Result<()> {
     let range = parse_range(&args.range)?;
 
     let tickers = crate::lang::tickers(args.symbols.clone()).await?;
-    let events = tickers.calendar(range).await?;
+    let response = tickers.calendar(until_date(range)).await?;
+    let mut events: Vec<CalendarEvent> = response
+        .events
+        .values()
+        .flatten()
+        .chain(&response.economic)
+        .cloned()
+        .collect();
+    events.sort_by_key(|e| e.timestamp);
 
     match format {
         OutputFormat::Json => {
@@ -99,6 +107,22 @@ pub async fn execute(args: CalendarArgs) -> Result<()> {
     );
 
     Ok(())
+}
+
+fn until_date(range: TimeRange) -> chrono::NaiveDate {
+    let today = chrono::Utc::now().date_naive();
+    let days = match range {
+        TimeRange::OneDay => 1,
+        TimeRange::FiveDays => 5,
+        TimeRange::OneMonth => 30,
+        TimeRange::ThreeMonths => 90,
+        TimeRange::SixMonths => 180,
+        TimeRange::TwoYears => 730,
+        TimeRange::FiveYears => 1825,
+        TimeRange::TenYears | TimeRange::Max => 3650,
+        _ => 365,
+    };
+    today + chrono::Days::new(days)
 }
 
 /// A human-readable `(label, details)` pair for an event kind.

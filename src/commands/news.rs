@@ -138,9 +138,15 @@ fn render_interactive_news(news: &[finance_query::News], title: &str) -> Result<
                         let content = vec![
                             Line::from(vec![Span::styled(&article.title, title_style)]),
                             Line::from(vec![
-                                Span::styled(&article.source, style.fg(Color::Yellow)),
+                                Span::styled(
+                                    article.source.as_deref().unwrap_or("N/A"),
+                                    style.fg(Color::Yellow),
+                                ),
                                 Span::styled(" • ", style.fg(Color::DarkGray)),
-                                Span::styled(&article.time, style.fg(Color::DarkGray)),
+                                Span::styled(
+                                    crate::output::format_news_time(article.published_at),
+                                    style.fg(Color::DarkGray),
+                                ),
                             ]),
                             Line::from(""),
                         ];
@@ -288,9 +294,9 @@ pub async fn execute(args: NewsArgs) -> Result<()> {
     let mut news_items = Vec::new();
     for article in limited_news.iter() {
         news_items.push(NewsDisplay {
-            source: article.source.clone(),
+            source: article.source.clone().unwrap_or_else(|| "N/A".to_string()),
             title: article.title.clone(),
-            time: article.time.clone(),
+            time: crate::output::format_news_time(article.published_at),
             link: article.link.clone(),
         });
     }

@@ -46,14 +46,24 @@ pub async fn execute(args: FinancialsArgs) -> Result<()> {
     let ticker = crate::lang::ticker(&args.symbol).await?;
     let financials = ticker.financials(statement_type, frequency).await?;
 
-    if financials.statement.is_empty() {
+    let statement: HashMap<String, HashMap<String, f64>> = financials
+        .statement
+        .iter()
+        .map(|(metric, values)| {
+            (
+                metric.clone(),
+                values.iter().map(|(d, v)| (d.to_string(), *v)).collect(),
+            )
+        })
+        .collect();
+
+    if statement.is_empty() {
         output::print_info("No financial data available");
         return Ok(());
     }
 
     // Get all dates across all metrics and sort them
-    let mut all_dates: Vec<String> = financials
-        .statement
+    let mut all_dates: Vec<String> = statement
         .values()
         .flat_map(|dates| dates.keys().cloned())
         .collect();
@@ -66,7 +76,7 @@ pub async fn execute(args: FinancialsArgs) -> Result<()> {
     }
 
     // Sort metrics by name for consistent display
-    let mut metrics: Vec<(&String, &HashMap<String, f64>)> = financials.statement.iter().collect();
+    let mut metrics: Vec<(&String, &HashMap<String, f64>)> = statement.iter().collect();
     metrics.sort_by_key(|(name, _)| *name);
 
     // Apply limit
@@ -81,17 +91,17 @@ pub async fn execute(args: FinancialsArgs) -> Result<()> {
         let display_dates: Vec<String> = all_dates.iter().take(5).cloned().collect();
         print_horizontal_layout(
             &financials.symbol,
-            &financials.frequency.to_string(),
-            &financials.statement_type.to_string(),
+            financials.frequency.as_str(),
+            financials.statement_type.as_str(),
             &display_metrics,
             &display_dates,
         );
 
-        if args.limit > 0 && financials.statement.len() > args.limit {
+        if args.limit > 0 && statement.len() > args.limit {
             println!(
                 "\n{} {} more metrics (use --limit 0 to show all)",
                 "...".dimmed(),
-                financials.statement.len() - args.limit
+                statement.len() - args.limit
             );
         }
     } else {
@@ -99,8 +109,8 @@ pub async fn execute(args: FinancialsArgs) -> Result<()> {
         let start_index = args.date.saturating_sub(1).min(all_dates.len() - 1);
         run_interactive_view(InteractiveViewConfig {
             symbol: &financials.symbol,
-            frequency: &financials.frequency.to_string(),
-            statement_type: &financials.statement_type.to_string(),
+            frequency: financials.frequency.as_str(),
+            statement_type: financials.statement_type.as_str(),
             metrics: &display_metrics,
             dates: &all_dates,
             start_index,

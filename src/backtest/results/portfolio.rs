@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use super::ResultsApp;
-use super::format::format_ratio;
+use super::format::{format_or_dash, format_ratio};
 use super::overview::render_results_overview;
 
 // ── Portfolio tab ─────────────────────────────────────────────────────────────
@@ -51,29 +51,32 @@ pub(super) fn render_portfolio(f: &mut Frame, app: &ResultsApp, area: ratatui::l
                     portfolio.initial_capital, portfolio.final_equity,
                 )),
                 Span::styled(
-                    format!("{:+.2} ({:+.2}%)", profit, m.total_return_pct),
+                    format!("{:+.2} ({:+.2}%)", profit, m.total_return * 100.0),
                     Style::default()
                         .fg(profit_color)
                         .add_modifier(Modifier::BOLD),
                 ),
             ]),
             Line::from(format!(
-                "  Annualized: {:+.2}%   Sharpe: {:.3}   Sortino: {:.3}   Calmar: {:.3}",
-                m.annualized_return_pct, m.sharpe_ratio, m.sortino_ratio, m.calmar_ratio,
+                "  Annualized: {}   Sharpe: {}   Sortino: {}   Calmar: {}",
+                format_or_dash(m.annualized_return, |r| format!("{:+.2}%", r * 100.0)),
+                format_or_dash(m.sharpe_ratio, |v| format!("{:.3}", v)),
+                format_or_dash(m.sortino_ratio, |v| format!("{:.3}", v)),
+                format_or_dash(m.calmar_ratio, |v| format!("{:.3}", v)),
             )),
             Line::from(format!(
-                "  Max DD: {:.2}%   Win Rate: {:.1}%   Profit Factor: {:.2}   Trades: {}",
-                m.max_drawdown_pct * 100.0,
-                m.win_rate * 100.0,
-                m.profit_factor,
+                "  Max DD: {:.2}%   Win Rate: {}   Profit Factor: {}   Trades: {}",
+                m.max_drawdown * 100.0,
+                format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0)),
+                format_or_dash(m.profit_factor, |v| format!("{:.2}", v)),
                 m.total_trades,
             )),
             Line::from(format!(
-                "  Expectancy: {:.3}   SQN: {:.3}   Kelly: {:.1}%   Time in Market: {:.1}%",
-                m.expectancy,
-                m.sqn,
-                m.kelly_criterion * 100.0,
-                m.time_in_market_pct * 100.0,
+                "  Expectancy: {}   SQN: {}   Kelly: {}   Time in Market: {:.1}%",
+                format_or_dash(m.expectancy, |v| format!("{:.3}", v)),
+                format_or_dash(m.sqn, |v| format!("{:.3}", v)),
+                format_or_dash(m.kelly_criterion, |k| format!("{:.1}%", k * 100.0)),
+                m.time_in_market * 100.0,
             )),
         ];
 
@@ -117,7 +120,7 @@ pub(super) fn render_portfolio(f: &mut Frame, app: &ResultsApp, area: ratatui::l
             .map(|(i, sym)| {
                 let r = &portfolio.symbols[*sym];
                 let m = &r.metrics;
-                let ret_color = if m.total_return_pct >= 0.0 {
+                let ret_color = if m.total_return >= 0.0 {
                     Color::Green
                 } else {
                     Color::Red
@@ -129,12 +132,14 @@ pub(super) fn render_portfolio(f: &mut Frame, app: &ResultsApp, area: ratatui::l
                 };
                 Row::new(vec![
                     Cell::from(sym.as_str()),
-                    Cell::from(format!("{:+.2}%", m.total_return_pct))
+                    Cell::from(format!("{:+.2}%", m.total_return * 100.0))
                         .style(Style::default().fg(ret_color)),
-                    Cell::from(format!("{:+.2}%", m.annualized_return_pct)),
+                    Cell::from(format_or_dash(m.annualized_return, |r| {
+                        format!("{:+.2}%", r * 100.0)
+                    })),
                     Cell::from(format_ratio(m.sharpe_ratio)),
-                    Cell::from(format!("{:.2}%", m.max_drawdown_pct * 100.0)),
-                    Cell::from(format!("{:.1}%", m.win_rate * 100.0)),
+                    Cell::from(format!("{:.2}%", m.max_drawdown * 100.0)),
+                    Cell::from(format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0))),
                     Cell::from(format!("{}", m.total_trades)),
                     Cell::from(format_ratio(m.profit_factor)),
                 ])

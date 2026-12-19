@@ -4,9 +4,40 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
-use finance_query::{EdgarFiling, EdgarFilingIndex, EdgarSearchResults, EdgarSubmissions};
+use finance_query::{
+    EdgarFiling, EdgarFilingIndex, EdgarSubmissions, FilingSearchFilters, FilingSearchResults, init,
+};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use std::io;
+fn recent_filings(submissions: &EdgarSubmissions) -> Vec<EdgarFiling> {
+    submissions
+        .filings
+        .as_ref()
+        .map(|f| f.recent.clone())
+        .unwrap_or_default()
+}
+
+fn search_filings(results: &FilingSearchResults) -> Vec<EdgarFiling> {
+    results
+        .hits
+        .iter()
+        .map(|hit| {
+            init!(EdgarFiling {
+                accession_number: hit.accession_number.clone().unwrap_or_default(),
+                filing_date: hit.filed_date,
+                report_date: hit.period_ending,
+                acceptance_date_time: None,
+                form: hit.form.clone().unwrap_or_default(),
+                size: None,
+                is_xbrl: false,
+                is_inline_xbrl: false,
+                primary_document: None,
+                primary_doc_description: hit.company_names.first().cloned(),
+            })
+        })
+        .collect()
+}
+
 pub enum AppMode {
     Symbol {
         symbol: String,
@@ -118,12 +149,7 @@ impl App {
         }
     }
     pub fn new_symbol(symbol: String, submissions: EdgarSubmissions) -> Self {
-        let filings = submissions
-            .filings
-            .as_ref()
-            .and_then(|f| f.recent.as_ref())
-            .map(|recent| recent.to_filings())
-            .unwrap_or_default();
+        let filings = recent_filings(&submissions);
         Self {
             mode: AppMode::Symbol {
                 symbol,
@@ -140,43 +166,10 @@ impl App {
             error_message: None,
         }
     }
-    pub fn new_search(query: String, search_results: EdgarSearchResults) -> Self {
-        let total_results = search_results
-            .hits
-            .as_ref()
-            .and_then(|h| h.total.as_ref())
-            .and_then(|t| t.value)
-            .unwrap_or(0) as usize;
+    pub fn new_search(query: String, search_results: FilingSearchResults) -> Self {
+        let total_results = search_results.total.unwrap_or(0) as usize;
         // Convert search hits to EdgarFiling
-        let filings: Vec<EdgarFiling> = search_results
-            .hits
-            .as_ref()
-            .map(|h| &h.hits)
-            .map(|hits| {
-                hits.iter()
-                    .filter_map(|hit| hit._source.as_ref().map(|source| (hit, source)))
-                    .map(|(hit, source)| {
-                        let accession = source
-                            .adsh
-                            .clone()
-                            .or_else(|| hit._id.clone())
-                            .unwrap_or_default();
-                        EdgarFiling::new(
-                            accession,
-                            source.file_date.clone().unwrap_or_default(),
-                            source.period_ending.clone().unwrap_or_default(),
-                            String::new(), // acceptance_date_time not available in search
-                            source.form.clone().unwrap_or_default(),
-                            0,             // size not available in search results
-                            false,         // is_xbrl not available
-                            false,         // is_inline_xbrl not available
-                            String::new(), // primary_document not available
-                            source.display_names.first().cloned().unwrap_or_default(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let filings = search_filings(&search_results);
         Self {
             mode: AppMode::Search {
                 query,
@@ -232,7 +225,7 @@ impl App {
         let mut resolved_doc = filing.primary_document.clone();
         let mut resolved_size = filing.size;
 
-        if filing.primary_document.is_empty() {
+        if filing.primary_document.is_none() {
             let accession = filing.accession_number.clone();
             let form = filing.form.clone();
             let accession_for_fetch = accession.clone();
@@ -247,8 +240,8 @@ impl App {
                     && let Some(doc_url) = build_filing_doc_url(&accession, &item.name)
                 {
                     url = doc_url;
-                    resolved_doc = item.name.clone();
-                    resolved_size = item.size.unwrap_or(resolved_size);
+                    resolved_doc = Some(item.name.clone());
+                    resolved_size = item.size.or(resolved_size);
                 } else if let Some(index_url) = build_filing_index_url(&accession) {
                     url = index_url;
                 }
@@ -262,7 +255,7 @@ impl App {
 
         open_url(&url)?;
 
-        if !resolved_doc.is_empty() || resolved_size != filing.size {
+        if resolved_doc.is_some() || resolved_size != filing.size {
             self.update_filing_metadata(&filing.accession_number, resolved_doc, resolved_size);
         }
 
@@ -272,31 +265,25 @@ impl App {
     fn update_filing_metadata(
         &mut self,
         accession_number: &str,
-        primary_document: String,
-        size: u64,
+        primary_document: Option<String>,
+        size: Option<u64>,
     ) {
-        for filing in &mut self.filings {
+        for filing in self
+            .filings
+            .iter_mut()
+            .chain(self.unfiltered_filings.iter_mut())
+        {
             if filing.accession_number == accession_number {
-                if !primary_document.is_empty() {
+                if primary_document.is_some() {
                     filing.primary_document = primary_document.clone();
                 }
-                if size != 0 {
-                    filing.size = size;
-                }
-            }
-        }
-
-        for filing in &mut self.unfiltered_filings {
-            if filing.accession_number == accession_number {
-                if !primary_document.is_empty() {
-                    filing.primary_document = primary_document.clone();
-                }
-                if size != 0 {
+                if size.is_some() {
                     filing.size = size;
                 }
             }
         }
     }
+
     pub fn start_search_input(&mut self) {
         self.input_mode = InputMode::SearchInput;
         self.search_input.clear();
@@ -339,45 +326,12 @@ impl App {
         let search_input = self.search_input.clone();
         let results = tokio::task::block_in_place(|| {
             tokio::runtime::Handle::current().block_on(async move {
-                finance_query::edgar::search(&search_input, None, None, None, None, None).await
+                finance_query::edgar::search(&search_input, &FilingSearchFilters::default()).await
             })
         })?;
-        let total_results = results
-            .hits
-            .as_ref()
-            .and_then(|h| h.total.as_ref())
-            .and_then(|t| t.value)
-            .unwrap_or(0) as usize;
+        let total_results = results.total.unwrap_or(0) as usize;
         // Convert search hits to EdgarFiling
-        let filings: Vec<EdgarFiling> = results
-            .hits
-            .as_ref()
-            .map(|h| &h.hits)
-            .map(|hits| {
-                hits.iter()
-                    .filter_map(|hit| hit._source.as_ref().map(|source| (hit, source)))
-                    .map(|(hit, source)| {
-                        let accession = source
-                            .adsh
-                            .clone()
-                            .or_else(|| hit._id.clone())
-                            .unwrap_or_default();
-                        EdgarFiling::new(
-                            accession,
-                            source.file_date.clone().unwrap_or_default(),
-                            source.period_ending.clone().unwrap_or_default(),
-                            String::new(),
-                            source.form.clone().unwrap_or_default(),
-                            0,
-                            false,
-                            false,
-                            String::new(),
-                            source.display_names.first().cloned().unwrap_or_default(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let filings = search_filings(&results);
         // Update app state
         self.mode = AppMode::Search {
             query: self.search_input.clone(),
@@ -415,12 +369,7 @@ impl App {
             })
         })?;
         // Convert to filings
-        let filings: Vec<EdgarFiling> = submissions
-            .filings
-            .as_ref()
-            .and_then(|f| f.recent.as_ref())
-            .map(|recent| recent.to_filings())
-            .unwrap_or_default();
+        let filings = recent_filings(&submissions);
         // Update app state to symbol mode
         self.mode = AppMode::Symbol {
             symbol,
@@ -498,51 +447,16 @@ impl App {
             tokio::runtime::Handle::current().block_on(async move {
                 finance_query::edgar::search(
                     &query_for_closure,
-                    None,
-                    None,
-                    None,
-                    Some(offset),
-                    Some(100),
+                    &FilingSearchFilters::default()
+                        .offset(offset as u32)
+                        .limit(100),
                 )
                 .await
             })
         })?;
-        let total_results = results
-            .hits
-            .as_ref()
-            .and_then(|h| h.total.as_ref())
-            .and_then(|t| t.value)
-            .unwrap_or(0) as usize;
+        let total_results = results.total.unwrap_or(0) as usize;
         // Convert search hits to EdgarFiling
-        let filings: Vec<EdgarFiling> = results
-            .hits
-            .as_ref()
-            .map(|h| &h.hits)
-            .map(|hits| {
-                hits.iter()
-                    .filter_map(|hit| hit._source.as_ref().map(|source| (hit, source)))
-                    .map(|(hit, source)| {
-                        let accession = source
-                            .adsh
-                            .clone()
-                            .or_else(|| hit._id.clone())
-                            .unwrap_or_default();
-                        EdgarFiling::new(
-                            accession,
-                            source.file_date.clone().unwrap_or_default(),
-                            source.period_ending.clone().unwrap_or_default(),
-                            String::new(),
-                            source.form.clone().unwrap_or_default(),
-                            0,
-                            false,
-                            false,
-                            String::new(),
-                            source.display_names.first().cloned().unwrap_or_default(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let filings = search_filings(&results);
         // Update app state
         self.mode = AppMode::Search {
             query,
@@ -579,7 +493,7 @@ pub fn run_symbol(symbol: String, submissions: EdgarSubmissions) -> Result<()> {
     cleanup()?;
     result
 }
-pub fn run_search(query: String, search_results: EdgarSearchResults) -> Result<()> {
+pub fn run_search(query: String, search_results: FilingSearchResults) -> Result<()> {
     // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
