@@ -40,7 +40,7 @@ pub async fn execute(args: GradesArgs) -> Result<()> {
     let format = OutputFormat::from_str(&args.output)?;
     let ticker = crate::lang::ticker(&args.symbol).await?;
 
-    let grading_data = ticker.grading_history().await?;
+    let grading_data = ticker.upgrade_downgrade_history().await?;
 
     if grading_data.is_none() {
         output::print_info(&format!(
@@ -65,7 +65,7 @@ pub async fn execute(args: GradesArgs) -> Result<()> {
     }
 
     // Sort by date ascending (oldest first, most recent at bottom)
-    grades.sort_by_key(|g| g.epoch_grade_date.unwrap_or(0));
+    grades.sort_by_key(|g| g.grade_date.unwrap_or(0));
 
     // Take the last N items (most recent)
     if grades.len() > args.limit {
@@ -87,7 +87,7 @@ pub async fn execute(args: GradesArgs) -> Result<()> {
         let grades_json: Vec<GradeJson> = grades
             .iter()
             .map(|g| {
-                let date = g.epoch_grade_date.and_then(|ts| {
+                let date = g.grade_date.and_then(|ts| {
                     chrono::DateTime::from_timestamp(ts, 0)
                         .map(|dt| dt.format("%Y-%m-%d").to_string())
                 });
@@ -160,7 +160,7 @@ pub async fn execute(args: GradesArgs) -> Result<()> {
 
     for grade in &grades {
         let date = grade
-            .epoch_grade_date
+            .grade_date
             .and_then(|ts| {
                 chrono::DateTime::from_timestamp(ts, 0).map(|dt| dt.format("%Y-%m-%d").to_string())
             })

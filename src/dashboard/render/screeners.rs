@@ -85,7 +85,7 @@ pub(super) fn render_screeners(f: &mut Frame, app: &App, area: Rect) {
                 .regular_market_volume
                 .as_ref()
                 .and_then(|v| v.raw)
-                .unwrap_or(0);
+                .unwrap_or(0.0);
             let market_cap = quote.market_cap.as_ref().and_then(|v| v.raw);
 
             let change_color = if change >= 0.0 {
@@ -133,7 +133,7 @@ pub(super) fn render_screeners(f: &mut Frame, app: &App, area: Rect) {
             let name = quote
                 .display_name
                 .clone()
-                .or_else(|| Some(quote.short_name.clone()))
+                .or_else(|| quote.short_name.clone())
                 .unwrap_or_default();
             let name_display = if name.len() > 25 {
                 format!("{}...", &name[..22])
@@ -151,7 +151,11 @@ pub(super) fn render_screeners(f: &mut Frame, app: &App, area: Rect) {
                     Span::styled(format!("  {:>+6.2}% {}", change_pct, arrow), change_style),
                 ]),
                 Line::from(vec![Span::styled(
-                    format!("      Vol: {}  MCap: {}", format_volume(volume), mcap_str),
+                    format!(
+                        "      Vol: {}  MCap: {}",
+                        format_volume(volume as i64),
+                        mcap_str
+                    ),
                     meta_style,
                 )]),
                 Line::from(""),

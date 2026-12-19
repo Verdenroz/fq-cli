@@ -8,14 +8,12 @@ use ratatui::{
 };
 
 use super::ResultsApp;
-use super::format::format_ratio;
+use super::format::{format_or_dash, format_ratio};
 
 pub(super) fn next_mc_method(m: &MonteCarloMethod) -> MonteCarloMethod {
     match m {
-        MonteCarloMethod::IidShuffle => MonteCarloMethod::BlockBootstrap { block_size: 10 },
-        MonteCarloMethod::BlockBootstrap { .. } => MonteCarloMethod::StationaryBootstrap {
-            mean_block_size: 10,
-        },
+        MonteCarloMethod::IidShuffle => MonteCarloMethod::block_bootstrap(10),
+        MonteCarloMethod::BlockBootstrap { .. } => MonteCarloMethod::stationary_bootstrap(10),
         MonteCarloMethod::StationaryBootstrap { .. } => MonteCarloMethod::Parametric,
         _ => MonteCarloMethod::IidShuffle,
     }
@@ -65,21 +63,28 @@ pub(super) fn render_monte_carlo(f: &mut Frame, app: &ResultsApp, area: ratatui:
 
     let render_stat = |f: &mut Frame,
                        title: &str,
-                       p5: f64,
-                       p50: f64,
-                       p95: f64,
+                       p5: Option<f64>,
+                       p50: Option<f64>,
+                       p95: Option<f64>,
                        is_pct: bool,
                        col: ratatui::layout::Rect| {
-        let fmt = |v: f64| -> String {
+        let fmt = |v: Option<f64>| -> String {
             if is_pct {
-                format_signed_pct(v * 100.0)
+                format_or_dash(v, |v| format_signed_pct(v * 100.0))
             } else {
                 format_ratio(v)
             }
         };
-        let p5_color = if p5 >= 0.0 { Color::Green } else { Color::Red };
-        let p50_color = if p50 >= 0.0 { Color::Green } else { Color::Red };
-        let p95_color = if p95 >= 0.0 { Color::Green } else { Color::Red };
+        let color = |v: Option<f64>| {
+            if v.unwrap_or(0.0) >= 0.0 {
+                Color::Green
+            } else {
+                Color::Red
+            }
+        };
+        let p5_color = color(p5);
+        let p50_color = color(p50);
+        let p95_color = color(p95);
 
         let lines = vec![
             Line::from(""),
@@ -114,18 +119,18 @@ pub(super) fn render_monte_carlo(f: &mut Frame, app: &ResultsApp, area: ratatui:
     render_stat(
         f,
         "Total Return",
-        mc.total_return.p5,
-        mc.total_return.p50,
-        mc.total_return.p95,
+        Some(mc.total_return_dist.p5),
+        Some(mc.total_return_dist.p50),
+        Some(mc.total_return_dist.p95),
         true,
         cols[0],
     );
     render_stat(
         f,
         "Max Drawdown",
-        -mc.max_drawdown.p95,
-        -mc.max_drawdown.p50,
-        -mc.max_drawdown.p5,
+        Some(-mc.max_drawdown.p95),
+        Some(-mc.max_drawdown.p50),
+        Some(-mc.max_drawdown.p5),
         true,
         cols[1],
     );

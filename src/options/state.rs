@@ -1,4 +1,5 @@
 use crate::error::Result;
+use chrono::NaiveDate;
 use crossterm::{
     event::{self, Event},
     execute,
@@ -79,7 +80,7 @@ impl SortField {
 pub struct OptionsApp {
     pub symbol: String,
     pub underlying_price: Option<f64>,
-    pub expiration_dates: Vec<i64>,
+    pub expiration_dates: Vec<NaiveDate>,
     pub selected_expiration_idx: usize,
     pub calls: Vec<OptionContract>,
     pub puts: Vec<OptionContract>,
@@ -216,14 +217,16 @@ impl OptionsApp {
                         .unwrap_or(std::cmp::Ordering::Equal)
                 }
                 SortField::Volume => {
-                    let a_vol = a.volume.unwrap_or(0);
-                    let b_vol = b.volume.unwrap_or(0);
-                    a_vol.cmp(&b_vol)
+                    let a_vol = a.volume.unwrap_or(0.0);
+                    let b_vol = b.volume.unwrap_or(0.0);
+                    a_vol
+                        .partial_cmp(&b_vol)
+                        .unwrap_or(std::cmp::Ordering::Equal)
                 }
                 SortField::OpenInterest => {
-                    let a_oi = a.open_interest.unwrap_or(0);
-                    let b_oi = b.open_interest.unwrap_or(0);
-                    a_oi.cmp(&b_oi)
+                    let a_oi = a.open_interest.unwrap_or(0.0);
+                    let b_oi = b.open_interest.unwrap_or(0.0);
+                    a_oi.partial_cmp(&b_oi).unwrap_or(std::cmp::Ordering::Equal)
                 }
                 SortField::ImpliedVolatility => {
                     let a_iv = a.implied_volatility.unwrap_or(0.0);
@@ -231,8 +234,8 @@ impl OptionsApp {
                     a_iv.partial_cmp(&b_iv).unwrap_or(std::cmp::Ordering::Equal)
                 }
                 SortField::Change => {
-                    let a_chg = a.percent_change.unwrap_or(0.0);
-                    let b_chg = b.percent_change.unwrap_or(0.0);
+                    let a_chg = a.change_percent.unwrap_or(0.0);
+                    let b_chg = b.change_percent.unwrap_or(0.0);
                     a_chg
                         .partial_cmp(&b_chg)
                         .unwrap_or(std::cmp::Ordering::Equal)
@@ -273,8 +276,8 @@ impl OptionsApp {
 
         // Volume filter
         if let Some(min_vol) = self.filter_min_volume {
-            let vol = contract.volume.unwrap_or(0);
-            if vol < min_vol {
+            let vol = contract.volume.unwrap_or(0.0);
+            if vol < min_vol as f64 {
                 return false;
             }
         }

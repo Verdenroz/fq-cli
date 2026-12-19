@@ -51,10 +51,10 @@ pub async fn execute(args: FactsArgs) -> Result<()> {
     let email = resolve_edgar_email(args.email)?;
 
     // Initialize EDGAR singleton
-    finance_query::edgar::init_with_config(
-        email,
-        "finance-query-cli",
-        std::time::Duration::from_secs(30),
+    finance_query::edgar::init_with(
+        finance_query::edgar::EdgarOptions::new(email)
+            .app_name("finance-query-cli")
+            .timeout(std::time::Duration::from_secs(30)),
     )?;
 
     // Resolve symbol to CIK
@@ -177,7 +177,10 @@ fn extract_fact_rows(
                             .unwrap_or_else(|| "N/A".to_string()),
                         unit: unit_name.clone(),
                         form: point.form.clone().unwrap_or_else(|| "N/A".to_string()),
-                        filed: point.filed.clone().unwrap_or_else(|| "N/A".to_string()),
+                        filed: point
+                            .filed
+                            .map(|d| d.to_string())
+                            .unwrap_or_else(|| "N/A".to_string()),
                     });
                 }
             }

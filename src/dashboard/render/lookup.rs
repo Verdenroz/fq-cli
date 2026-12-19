@@ -80,8 +80,8 @@ pub(super) fn render_lookup(f: &mut Frame, app: &App, area: Rect) {
 
                 let type_exch = format!(
                     "{} | {}",
-                    result.quote_type.as_deref().unwrap_or(""),
-                    result.exch_disp.as_deref().unwrap_or("")
+                    result.quote_type.map_or("", |t| t.as_str()),
+                    result.exchange_display.as_deref().unwrap_or("")
                 );
 
                 let content = vec![

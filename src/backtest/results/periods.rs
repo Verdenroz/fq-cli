@@ -9,6 +9,7 @@ use ratatui::{
 
 use super::PeriodsMode;
 use super::ResultsApp;
+use super::format::format_or_dash;
 
 pub(super) fn render_periods(f: &mut Frame, app: &ResultsApp, area: ratatui::layout::Rect) {
     use ratatui::widgets::Row;
@@ -52,14 +53,14 @@ pub(super) fn render_periods(f: &mut Frame, app: &ResultsApp, area: ratatui::lay
                 .skip(app.scroll)
                 .take(chunks[1].height.saturating_sub(3) as usize)
                 .map(|((year, month), m)| {
-                    let ret = m.total_return_pct;
+                    let ret = m.total_return * 100.0;
                     let color = if ret >= 0.0 { Color::Green } else { Color::Red };
                     Row::new(vec![
                         format!("{}-{:02}", year, month),
                         format!("{:+.2}%", ret),
-                        format!("{:.1}%", m.win_rate * 100.0),
+                        format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0)),
                         m.total_trades.to_string(),
-                        format!("{:.2}%", m.max_drawdown_pct * 100.0),
+                        format!("{:.2}%", m.max_drawdown * 100.0),
                     ])
                     .style(Style::default().fg(color))
                 })
@@ -101,14 +102,14 @@ pub(super) fn render_periods(f: &mut Frame, app: &ResultsApp, area: ratatui::lay
                 .skip(app.scroll)
                 .take(chunks[1].height.saturating_sub(3) as usize)
                 .map(|(year, m)| {
-                    let ret = m.total_return_pct;
+                    let ret = m.total_return * 100.0;
                     let color = if ret >= 0.0 { Color::Green } else { Color::Red };
                     Row::new(vec![
                         year.to_string(),
                         format!("{:+.2}%", ret),
-                        format!("{:.1}%", m.win_rate * 100.0),
+                        format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0)),
                         m.total_trades.to_string(),
-                        format!("{:.2}%", m.max_drawdown_pct * 100.0),
+                        format!("{:.2}%", m.max_drawdown * 100.0),
                     ])
                     .style(Style::default().fg(color))
                 })
@@ -173,14 +174,14 @@ pub(super) fn render_periods(f: &mut Frame, app: &ResultsApp, area: ratatui::lay
             let rows: Vec<Row> = data
                 .iter()
                 .map(|(day, m)| {
-                    let ret = m.total_return_pct;
+                    let ret = m.total_return * 100.0;
                     let color = if ret >= 0.0 { Color::Green } else { Color::Red };
                     Row::new(vec![
                         format!("{}", day),
                         format!("{:+.2}%", ret),
-                        format!("{:.1}%", m.win_rate * 100.0),
+                        format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0)),
                         m.total_trades.to_string(),
-                        format!("{:+.2}%", m.avg_trade_return_pct),
+                        format_or_dash(m.avg_trade_return, |r| format!("{:+.2}%", r * 100.0)),
                     ])
                     .style(Style::default().fg(color))
                 })

@@ -37,8 +37,7 @@ name = "fq"
 path = "src/main.rs"
 
 [dependencies]
-# Pinned past the last crates.io release; switch to a version once one lands.
-finance-query = { git = "https://github.com/Verdenroz/finance-query", rev = "cfba81d3438f31e2a5543cfdc67c5fcd75029cb4", features = ["indicators", "backtesting", "translation"] }
+finance-query = { version = "4.0.0-rc.1", features = ["indicators", "backtesting", "translation"] }
 
 # CLI framework
 clap = { version = "4.6", features = ["derive", "cargo", "env"] }

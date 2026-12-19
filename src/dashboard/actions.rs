@@ -1,6 +1,6 @@
 use super::state::{App, SectorsViewMode, Tab};
 use anyhow::Result;
-use finance_query::{Interval, Sector, SectorData, TimeRange, finance};
+use finance_query::{Interval, ScreenerOptions, Sector, SectorData, TimeRange, finance};
 
 impl App {
     pub async fn refresh_details(&mut self) -> Result<()> {
@@ -166,7 +166,12 @@ impl App {
         self.is_loading_screeners = true;
         self.status_message = format!("Fetching {}...", self.screener_category.title());
 
-        match finance::screener(self.screener_category.screener_type(), 25).await {
+        match finance::screener(
+            self.screener_category.screener_type(),
+            &ScreenerOptions::default(),
+        )
+        .await
+        {
             Ok(results) => {
                 self.screener_data = results.quotes;
                 self.selected_screener_idx = 0;

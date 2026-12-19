@@ -38,7 +38,7 @@ pub(super) fn export_trades_csv(result: &BacktestResult) -> Result<PathBuf, Stri
             trade.exit_price,
             trade.quantity,
             trade.pnl,
-            trade.return_pct,
+            trade.net_return * 100.0,
             trade.commission,
             trade.dividend_income,
         )
@@ -88,7 +88,7 @@ pub(super) fn export_portfolio_csv(portfolio: &PortfolioResult) -> Result<PathBu
                     trade.exit_price,
                     trade.quantity,
                     trade.pnl,
-                    trade.return_pct,
+                    trade.net_return * 100.0,
                     trade.commission,
                     trade.dividend_income,
                 )

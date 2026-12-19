@@ -56,12 +56,13 @@ pub(super) fn render_watchlist(f: &mut Frame, app: &App, area: Rect) {
 
         // Build price info spans
         let (price_info, _change_pct) = if let Some(update) = app.price_updates.get(symbol) {
-            let change_color = if update.change >= 0.0 {
+            let update_change = update.change.unwrap_or(0.0);
+            let change_color = if update_change >= 0.0 {
                 Color::Green
             } else {
                 Color::Red
             };
-            let arrow = if update.change >= 0.0 { "↑" } else { "↓" };
+            let arrow = if update_change >= 0.0 { "↑" } else { "↓" };
             (
                 vec![
                     Span::styled(
@@ -70,13 +71,24 @@ pub(super) fn render_watchlist(f: &mut Frame, app: &App, area: Rect) {
                             .fg(Color::Cyan)
                             .add_modifier(Modifier::BOLD),
                     ),
-                    Span::raw(format!(" ${:>8.2} ", update.price)),
+                    Span::raw(format!(
+                        " {:>9} ",
+                        update
+                            .price
+                            .map_or_else(|| "-".to_string(), |p| format!("${:.2}", p))
+                    )),
                     Span::styled(
-                        format!("{:>+6.2}%{}", update.change_percent, arrow),
+                        format!(
+                            "{:>7}{}",
+                            update
+                                .change_percent
+                                .map_or_else(|| "-".to_string(), |p| format!("{:+.2}%", p)),
+                            arrow
+                        ),
                         Style::default().fg(change_color),
                     ),
                 ],
-                Some(update.change_percent as f64),
+                update.change_percent,
             )
         } else if let Some(quote) = app.quotes.get(symbol) {
             let price = quote

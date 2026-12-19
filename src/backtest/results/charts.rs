@@ -73,7 +73,7 @@ fn render_equity_chart(f: &mut Frame, app: &ResultsApp, area: ratatui::layout::R
                 .collect()
         } else {
             // Fallback: linear interpolation of total return (no intra-period detail)
-            let end_equity = r.initial_capital * (1.0 + bench.benchmark_return_pct / 100.0);
+            let end_equity = r.initial_capital * (1.0 + bench.benchmark_return);
             (0..curve.len())
                 .map(|i| {
                     let frac = if n > 1.0 { i as f64 / (n - 1.0) } else { 1.0 };
@@ -128,16 +128,15 @@ fn render_equity_chart(f: &mut Frame, app: &ResultsApp, area: ratatui::layout::R
 fn render_drawdown_chart(f: &mut Frame, app: &ResultsApp, area: ratatui::layout::Rect) {
     let curve = &app.result.backtest.equity_curve;
 
-    // drawdown_pct stored as fraction (0-1); display as negative percentage
     let dd_data: Vec<(f64, f64)> = curve
         .iter()
         .enumerate()
-        .map(|(i, p)| (i as f64, -(p.drawdown_pct * 100.0)))
+        .map(|(i, p)| (i as f64, -(p.drawdown * 100.0)))
         .collect();
 
     let max_dd = curve
         .iter()
-        .map(|p| p.drawdown_pct * 100.0)
+        .map(|p| p.drawdown * 100.0)
         .fold(0.0_f64, f64::max);
 
     let y_min = -(max_dd * 1.1).max(1.0);
@@ -198,11 +197,11 @@ fn render_rolling_sharpe_chart(f: &mut Frame, app: &ResultsApp, area: ratatui::l
     let data: Vec<(f64, f64)> = rolling
         .iter()
         .enumerate()
-        .map(|(i, &v)| ((i + offset) as f64, v))
+        .filter_map(|(i, &v)| v.map(|v| ((i + offset) as f64, v)))
         .collect();
 
-    let y_min = rolling.iter().cloned().fold(f64::MAX, f64::min);
-    let y_max = rolling.iter().cloned().fold(f64::MIN, f64::max);
+    let y_min = data.iter().map(|&(_, v)| v).fold(f64::MAX, f64::min);
+    let y_max = data.iter().map(|&(_, v)| v).fold(f64::MIN, f64::max);
     let margin = ((y_max - y_min) * 0.1).max(0.1);
     let y_lo = y_min - margin;
     let y_hi = y_max + margin;

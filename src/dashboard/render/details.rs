@@ -5,6 +5,7 @@ use super::portfolio::render_portfolio;
 use super::screeners::render_screeners;
 use super::util::{format_market_cap, format_volume, is_overnight_session};
 use crate::dashboard::state::{App, Tab};
+use finance_query::MarketState;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -56,13 +57,13 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
     let (price, change, change_pct, day_low, day_high, volume, streaming_market_hours) =
         if let Some(update) = app.price_updates.get(symbol) {
             (
-                update.price as f64,
-                update.change as f64,
-                update.change_percent as f64,
-                Some(update.day_low as f64),
-                Some(update.day_high as f64),
-                update.day_volume,
-                Some(update.market_hours),
+                update.price.unwrap_or(0.0),
+                update.change.unwrap_or(0.0),
+                update.change_percent.unwrap_or(0.0),
+                update.day_low,
+                update.day_high,
+                update.day_volume.unwrap_or(0.0),
+                update.market_hours,
             )
         } else if let Some(q) = quote {
             let p = q
@@ -86,7 +87,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                 .regular_market_volume
                 .as_ref()
                 .and_then(|v| v.raw)
-                .unwrap_or(0);
+                .unwrap_or(0.0);
             (p, c, cp, dl, dh, vol, None)
         } else {
             let paragraph = Paragraph::new(vec![
@@ -129,13 +130,13 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                 }
             }
             MarketHoursType::PostMarket => ("◑ POST", Color::Yellow),
-            MarketHoursType::ExtendedHoursMarket => ("◑ EXT", Color::Yellow),
+            _ => ("◑ EXT", Color::Yellow),
         }
     } else if let Some(q) = quote {
-        match q.market_state.as_deref().unwrap_or("CLOSED") {
-            "REGULAR" => ("● OPEN", Color::Green),
-            "PRE" => ("◐ PRE", Color::Yellow),
-            "POST" => ("◑ POST", Color::Yellow),
+        match q.market_state {
+            Some(MarketState::Regular) => ("● OPEN", Color::Green),
+            Some(MarketState::Pre) => ("◐ PRE", Color::Yellow),
+            Some(MarketState::Post) => ("◑ POST", Color::Yellow),
             _ => ("○ CLOSED", Color::DarkGray),
         }
     } else {
@@ -183,8 +184,8 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
 
     // Pre/Post market data right after main price
     if let Some(q) = quote {
-        let market_state = q.market_state.as_deref().unwrap_or("");
-        if market_state == "PRE" {
+        let market_state = q.market_state;
+        if market_state == Some(MarketState::Pre) {
             if let Some(pre_price) = q.pre_market_price.as_ref().and_then(|v| v.raw) {
                 let pre_pct = q
                     .pre_market_change_percent
@@ -205,7 +206,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                     ),
                 ]));
             }
-        } else if market_state == "POST"
+        } else if market_state == Some(MarketState::Post)
             && let Some(post_price) = q.post_market_price.as_ref().and_then(|v| v.raw)
         {
             let post_pct = q
@@ -253,7 +254,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
     }
     left_lines.push(Line::from(vec![
         Span::styled("Volume      ", Style::default().fg(Color::DarkGray)),
-        Span::raw(format_volume(volume)),
+        Span::raw(format_volume(volume as i64)),
     ]));
 
     if let Some(q) = quote {
@@ -267,11 +268,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
             ]));
         }
         if let Some(avg_vol) = q.average_volume.as_ref().and_then(|v| v.raw) {
-            let vol_ratio = if avg_vol > 0 {
-                volume as f64 / avg_vol as f64
-            } else {
-                0.0
-            };
+            let vol_ratio = if avg_vol > 0.0 { volume / avg_vol } else { 0.0 };
             let vol_indicator = if vol_ratio > 1.5 {
                 " ▲"
             } else if vol_ratio < 0.5 {
@@ -281,12 +278,16 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
             };
             left_lines.push(Line::from(vec![
                 Span::styled("Avg Volume  ", Style::default().fg(Color::DarkGray)),
-                Span::raw(format!("{}{}", format_volume(avg_vol), vol_indicator)),
+                Span::raw(format!(
+                    "{}{}",
+                    format_volume(avg_vol as i64),
+                    vol_indicator
+                )),
             ]));
         }
 
         // 52 Week Change
-        if let Some(w52_change) = q.week_52_change.as_ref().and_then(|v| v.raw) {
+        if let Some(w52_change) = q.fifty_two_week_change_percent.as_ref().and_then(|v| v.raw) {
             let w52_color = if w52_change >= 0.0 {
                 Color::Green
             } else {
@@ -295,7 +296,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
             left_lines.push(Line::from(vec![
                 Span::styled("52W Change  ", Style::default().fg(Color::DarkGray)),
                 Span::styled(
-                    format!("{:+.2}%", w52_change * 100.0),
+                    format!("{:+.2}%", w52_change),
                     Style::default().fg(w52_color),
                 ),
             ]));
@@ -494,7 +495,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                 ]));
             }
             if let Some(rec) = &q.recommendation_key {
-                let rec_color = match rec.to_lowercase().as_str() {
+                let rec_color = match rec.as_str() {
                     "buy" | "strongbuy" => Color::Green,
                     "hold" => Color::Yellow,
                     "sell" | "strongsell" => Color::Red,
@@ -502,7 +503,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                 };
                 right_lines.push(Line::from(vec![
                     Span::styled("Rating    ", Style::default().fg(Color::DarkGray)),
-                    Span::styled(rec.to_uppercase(), Style::default().fg(rec_color)),
+                    Span::styled(rec.as_str().to_uppercase(), Style::default().fg(rec_color)),
                 ]));
             }
         }
@@ -668,19 +669,19 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
             if let Some(insider) = q.held_percent_insiders.as_ref().and_then(|v| v.raw) {
                 third_lines.push(Line::from(vec![
                     Span::styled("Insider % ", Style::default().fg(Color::DarkGray)),
-                    Span::raw(format!("{:.1}%", insider * 100.0)),
+                    Span::raw(format!("{:.1}%", insider)),
                 ]));
             }
             if let Some(inst) = q.held_percent_institutions.as_ref().and_then(|v| v.raw) {
                 third_lines.push(Line::from(vec![
                     Span::styled("Instit %  ", Style::default().fg(Color::DarkGray)),
-                    Span::raw(format!("{:.1}%", inst * 100.0)),
+                    Span::raw(format!("{:.1}%", inst)),
                 ]));
             }
             if let Some(short_pct) = q.short_percent_of_float.as_ref().and_then(|v| v.raw) {
-                let short_color = if short_pct > 0.20 {
+                let short_color = if short_pct > 20.0 {
                     Color::Red
-                } else if short_pct > 0.10 {
+                } else if short_pct > 10.0 {
                     Color::Yellow
                 } else {
                     Color::White
@@ -688,7 +689,7 @@ fn render_symbol_details(f: &mut Frame, app: &App, area: Rect) {
                 third_lines.push(Line::from(vec![
                     Span::styled("Short %   ", Style::default().fg(Color::DarkGray)),
                     Span::styled(
-                        format!("{:.1}%", short_pct * 100.0),
+                        format!("{:.1}%", short_pct),
                         Style::default().fg(short_color),
                     ),
                 ]));

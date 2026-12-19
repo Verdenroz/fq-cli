@@ -9,9 +9,9 @@ pub struct OptionsArgs {
     #[arg(required = true)]
     symbol: String,
 
-    /// Expiration date (Unix timestamp) for non-interactive mode
+    /// Expiration date (YYYY-MM-DD) for non-interactive mode
     #[arg(short, long)]
-    date: Option<i64>,
+    date: Option<chrono::NaiveDate>,
 
     /// Show only call options (non-interactive mode)
     #[arg(long, conflicts_with = "puts")]
@@ -65,15 +65,18 @@ pub async fn execute(args: OptionsArgs) -> Result<()> {
 
         let now = chrono::Utc::now().timestamp();
         for exp in expirations.iter() {
-            let date = chrono::DateTime::from_timestamp(*exp, 0)
-                .map(|dt| dt.format("%Y-%m-%d").to_string())
-                .unwrap_or_else(|| "N/A".to_string());
-            let days = (*exp - now) / 86400;
-            println!("{:<15} {:<20} {:<15}", date, exp, format!("{} days", days));
+            let timestamp = exp.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+            let days = (timestamp - now) / 86400;
+            println!(
+                "{:<15} {:<20} {:<15}",
+                exp,
+                timestamp,
+                format!("{} days", days)
+            );
         }
 
         if !args.list_expirations {
-            println!("\nUse --date <timestamp> to view contracts for a specific expiration");
+            println!("\nUse --date <YYYY-MM-DD> to view contracts for a specific expiration");
             println!("Or run without --plain for interactive TUI mode");
         }
 
@@ -120,13 +123,13 @@ fn print_contracts(contracts: &finance_query::Contracts, limit: usize) {
     // Data rows
     for contract in contracts.iter().take(limit) {
         println!(
-            "{:<25} ${:<9.2} ${:<11.2} ${:<9.2} ${:<9.2} {:>10}",
+            "{:<25} ${:<9.2} ${:<11.2} ${:<9.2} ${:<9.2} {:>10.0}",
             contract.contract_symbol,
             contract.strike,
             contract.last_price.unwrap_or(0.0),
             contract.bid.unwrap_or(0.0),
             contract.ask.unwrap_or(0.0),
-            contract.volume.unwrap_or(0)
+            contract.volume.unwrap_or(0.0)
         );
     }
 

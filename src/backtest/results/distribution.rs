@@ -132,7 +132,11 @@ fn render_distribution_stats(f: &mut Frame, app: &ResultsApp, area: ratatui::lay
         Line::from(""),
         metric_line(
             "Wins",
-            &format!("{} ({:.0}%)", m.winning_trades, m.win_rate * 100.0),
+            &format!(
+                "{} ({:.0}%)",
+                m.winning_trades,
+                m.win_rate.unwrap_or(0.0) * 100.0
+            ),
         ),
         metric_line("Losses", &format!("{}", m.losing_trades)),
     ];

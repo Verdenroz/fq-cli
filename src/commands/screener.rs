@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::output::{self, OutputFormat};
 use clap::Parser;
-use finance_query::Screener;
+use finance_query::{Screener, ScreenerOptions};
 use serde::Serialize;
 use tabled::Tabled;
 
@@ -51,7 +51,9 @@ pub async fn execute(args: ScreenerArgs) -> Result<()> {
     let screener_type = parse_screener_type(&args.screener_type)?;
 
     // Fetch screener results
-    let results = finance_query::finance::screener(screener_type, args.limit).await?;
+    let results =
+        finance_query::finance::screener(screener_type, &ScreenerOptions::new().count(args.limit)?)
+            .await?;
 
     let mut screener_items = Vec::new();
     for quote in &results.quotes {
@@ -82,17 +84,17 @@ pub async fn execute(args: ScreenerArgs) -> Result<()> {
         let volume = quote
             .regular_market_volume
             .as_ref()
-            .and_then(|v| v.raw.map(format_volume))
+            .and_then(|v| v.raw.map(|v| format_volume(v as i64)))
             .unwrap_or_else(|| "N/A".to_string());
 
         screener_items.push(ScreenerDisplay {
             symbol: quote.symbol.clone(),
-            name: quote.short_name.clone(),
+            name: quote.short_name.clone().unwrap_or_default(),
             price,
             change,
             change_percent,
             volume,
-            exchange: quote.exchange.clone(),
+            exchange: quote.exchange.clone().unwrap_or_default(),
         });
     }
 
@@ -102,11 +104,15 @@ pub async fn execute(args: ScreenerArgs) -> Result<()> {
 }
 
 fn parse_screener_type(s: &str) -> Result<Screener> {
-    Screener::parse(s).ok_or_else(|| {
+    s.parse().map_err(|_| {
         crate::error::CliError::InvalidArgument(format!(
             "Invalid screener type '{}'. Valid types: {}",
             s,
-            Screener::valid_types()
+            Screener::all()
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     })
 }

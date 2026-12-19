@@ -150,11 +150,11 @@ async fn run_event_loop(
             price_update = async {
                 match &mut price_stream {
                     Some(stream) => stream.next().await,
-                    None => futures::future::pending::<Option<PriceUpdate>>().await,
+                    None => futures::future::pending::<Option<finance_query::Result<PriceUpdate>>>().await,
                 }
             } => {
-                if let Some(update) = price_update {
-                    app.price_updates.insert(update.id.clone(), update);
+                if let Some(Ok(update)) = price_update {
+                    app.price_updates.insert(update.symbol.clone(), update);
                     app.last_update = Some(chrono::Local::now());
                     app.check_alerts();
                 }

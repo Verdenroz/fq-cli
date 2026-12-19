@@ -199,7 +199,7 @@ impl Alert {
                 let volume = quote.regular_market_volume.as_ref().and_then(|v| v.raw);
                 let avg_volume = quote.average_volume.as_ref().and_then(|v| v.raw);
                 match (volume, avg_volume) {
-                    (Some(vol), Some(avg)) if avg > 0 => (vol as f64 / avg as f64) > self.threshold,
+                    (Some(vol), Some(avg)) if avg > 0.0 => (vol / avg) > self.threshold,
                     _ => false,
                 }
             }
@@ -271,8 +271,8 @@ impl Alert {
             AlertType::VolumeSpike => {
                 let volume = quote.regular_market_volume.as_ref().and_then(|v| v.raw)?;
                 let avg_volume = quote.average_volume.as_ref().and_then(|v| v.raw)?;
-                if avg_volume > 0 {
-                    Some(volume as f64 / avg_volume as f64)
+                if avg_volume > 0.0 {
+                    Some(volume / avg_volume)
                 } else {
                     None
                 }

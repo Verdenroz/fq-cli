@@ -86,7 +86,14 @@ pub(super) fn format_duration_secs(secs: f64) -> String {
     }
 }
 
-pub(super) fn format_ratio(ratio: f64) -> String {
+pub(super) fn format_or_dash(value: Option<f64>, format: impl FnOnce(f64) -> String) -> String {
+    value.map_or_else(|| "-".to_string(), format)
+}
+
+pub(super) fn format_ratio(ratio: Option<f64>) -> String {
+    let Some(ratio) = ratio else {
+        return "-".to_string();
+    };
     if ratio.is_nan() {
         "-".to_string()
     } else if ratio == f64::MAX {
@@ -118,6 +125,6 @@ mod tests {
 
     #[test]
     fn format_ratio_handles_max_sentinel() {
-        assert_eq!(format_ratio(f64::MAX), "∞");
+        assert_eq!(format_ratio(Some(f64::MAX)), "∞");
     }
 }

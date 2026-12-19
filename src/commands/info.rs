@@ -71,7 +71,7 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
             symbol: quote.symbol.clone(),
             name: quote.long_name.clone().or(quote.short_name.clone()),
             exchange: quote.exchange_name.clone().or(quote.exchange.clone()),
-            quote_type: quote.quote_type.clone(),
+            quote_type: quote.quote_type.map(|t| t.to_string()),
             currency: quote.currency.clone(),
             price: quote.regular_market_price.as_ref().and_then(|v| v.raw),
             change: quote.regular_market_change.as_ref().and_then(|v| v.raw),
@@ -86,7 +86,11 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
                 .regular_market_previous_close
                 .as_ref()
                 .and_then(|v| v.raw),
-            volume: quote.regular_market_volume.as_ref().and_then(|v| v.raw),
+            volume: quote
+                .regular_market_volume
+                .as_ref()
+                .and_then(|v| v.raw)
+                .map(|v| v as i64),
             market_cap: quote.market_cap.as_ref().and_then(|v| v.raw),
             pe_ratio: quote.trailing_pe.as_ref().and_then(|v| v.raw),
             forward_pe: quote.forward_pe.as_ref().and_then(|v| v.raw),
@@ -105,7 +109,7 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
             return_on_equity: quote.return_on_equity.as_ref().and_then(|v| v.raw),
             revenue_growth: quote.revenue_growth.as_ref().and_then(|v| v.raw),
             earnings_growth: quote.earnings_growth.as_ref().and_then(|v| v.raw),
-            analyst_rating: quote.recommendation_key.clone(),
+            analyst_rating: quote.recommendation_key.map(|k| k.to_string()),
             target_price: quote.target_mean_price.as_ref().and_then(|v| v.raw),
             sector: quote.sector.clone(),
             industry: quote.industry.clone(),
@@ -210,9 +214,9 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
     );
     print_key_value_pair(
         "Volume",
-        volume.map(format_volume),
+        volume.map(|v| format_volume(v as i64)),
         "Avg Volume",
-        avg_volume.map(format_volume),
+        avg_volume.map(|v| format_volume(v as i64)),
         term_width,
     );
 
@@ -250,10 +254,7 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
     );
 
     let price_to_book = quote.price_to_book.as_ref().and_then(|v| v.raw);
-    let price_to_sales = quote
-        .price_to_sales_trailing12_months
-        .as_ref()
-        .and_then(|v| v.raw);
+    let price_to_sales = quote.price_to_sales_ttm.as_ref().and_then(|v| v.raw);
     print_key_value_pair(
         "Price/Book",
         price_to_book.map(|v| format!("{:.2}", v)),
@@ -354,13 +355,13 @@ pub async fn execute(args: InfoArgs) -> Result<()> {
             print_section_header("Analyst Ratings", term_width);
 
             if let Some(rating) = &quote.recommendation_key {
-                let colored_rating = match rating.to_lowercase().as_str() {
+                let colored_rating = match rating.as_str() {
                     "strong_buy" | "strongbuy" => "Strong Buy".green().bold(),
                     "buy" => "Buy".green(),
                     "hold" => "Hold".yellow(),
                     "sell" => "Sell".red(),
                     "strong_sell" | "strongsell" => "Strong Sell".red().bold(),
-                    _ => rating.normal(),
+                    _ => rating.as_str().normal(),
                 };
                 let num_analysts = quote
                     .number_of_analyst_opinions

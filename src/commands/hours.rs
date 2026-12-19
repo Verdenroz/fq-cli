@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::output;
 use clap::Parser;
-use finance_query::finance;
+use finance_query::{MarketState, finance};
 
 #[derive(Parser)]
 pub struct HoursArgs {
@@ -31,22 +31,26 @@ pub async fn execute(args: HoursArgs) -> Result<()> {
 
     // Data rows
     for market in &hours.markets {
-        let status_display = match market.status.as_str() {
-            "open" => "🟢 OPEN".to_string(),
-            "closed" => "🔴 CLOSED".to_string(),
-            _ => market.status.clone(),
+        let status_display = match market.status {
+            MarketState::Regular => "🟢 OPEN".to_string(),
+            MarketState::Closed => "🔴 CLOSED".to_string(),
+            _ => market.status.to_string().to_lowercase(),
         };
+
+        let tz = market
+            .timezone
+            .as_deref()
+            .and_then(|name| name.parse::<chrono_tz::Tz>().ok())
+            .unwrap_or(chrono_tz::UTC);
 
         let open_time = market
             .open
-            .as_ref()
-            .and_then(|s| parse_time_short(s))
+            .and_then(|ts| parse_time_short(ts, tz))
             .unwrap_or_else(|| "N/A".to_string());
 
         let close_time = market
             .close
-            .as_ref()
-            .and_then(|s| parse_time_short(s))
+            .and_then(|ts| parse_time_short(ts, tz))
             .unwrap_or_else(|| "N/A".to_string());
 
         println!(
@@ -62,11 +66,10 @@ pub async fn execute(args: HoursArgs) -> Result<()> {
     Ok(())
 }
 
-/// Parse ISO 8601 time to human-readable format (time only)
-fn parse_time_short(s: &str) -> Option<String> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|dt| dt.format("%H:%M %Z").to_string())
+/// Format epoch seconds as time only in the market's timezone
+fn parse_time_short(ts: i64, tz: chrono_tz::Tz) -> Option<String> {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|dt| dt.with_timezone(&tz).format("%H:%M %Z").to_string())
 }
 
 fn truncate(s: &str, max_len: usize) -> String {

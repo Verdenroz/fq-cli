@@ -50,7 +50,7 @@ pub async fn execute(args: HoldersArgs) -> Result<()> {
 
     // Fetch all holder data in parallel
     let (major_holders, institutions, insiders) = tokio::join!(
-        ticker.major_holders(),
+        ticker.major_holders_breakdown(),
         ticker.institution_ownership(),
         ticker.insider_holders()
     );
@@ -85,8 +85,8 @@ pub async fn execute(args: HoldersArgs) -> Result<()> {
                             organization: o.organization.clone().unwrap_or_default(),
                             shares: o.position.as_ref().and_then(|v| v.raw),
                             value: o.value.as_ref().and_then(|v| v.raw),
-                            percent_held: o.pct_held.as_ref().and_then(|v| v.raw),
-                            percent_change: o.pct_change.as_ref().and_then(|v| v.raw),
+                            percent_held: o.held_percent.as_ref().and_then(|v| v.raw),
+                            percent_change: o.change_percent.as_ref().and_then(|v| v.raw),
                         })
                         .collect()
                 })
@@ -120,14 +120,14 @@ pub async fn execute(args: HoldersArgs) -> Result<()> {
                     "insiders_percent,{}",
                     holders_json
                         .insiders_percent
-                        .map(|v| format!("{:.2}", v * 100.0))
+                        .map(|v| format!("{:.2}", v))
                         .unwrap_or_else(|| "N/A".to_string())
                 );
                 println!(
                     "institutions_percent,{}",
                     holders_json
                         .institutions_percent
-                        .map(|v| format!("{:.2}", v * 100.0))
+                        .map(|v| format!("{:.2}", v))
                         .unwrap_or_else(|| "N/A".to_string())
                 );
                 println!(
@@ -157,21 +157,21 @@ pub async fn execute(args: HoldersArgs) -> Result<()> {
             m.insiders_percent_held
                 .as_ref()
                 .and_then(|v| v.raw)
-                .map(|v| format!("{:.2}%", v * 100.0)),
+                .map(|v| format!("{:.2}%", v)),
         );
         print_row(
             "Institutions",
             m.institutions_percent_held
                 .as_ref()
                 .and_then(|v| v.raw)
-                .map(|v| format!("{:.2}%", v * 100.0)),
+                .map(|v| format!("{:.2}%", v)),
         );
         print_row(
             "Institutions (Float)",
             m.institutions_float_percent_held
                 .as_ref()
                 .and_then(|v| v.raw)
-                .map(|v| format!("{:.2}%", v * 100.0)),
+                .map(|v| format!("{:.2}%", v)),
         );
         print_row(
             "# of Institutions",
@@ -218,10 +218,10 @@ pub async fn execute(args: HoldersArgs) -> Result<()> {
                     .map(format_currency)
                     .unwrap_or_else(|| "N/A".to_string());
                 let pct = owner
-                    .pct_held
+                    .held_percent
                     .as_ref()
                     .and_then(|v| v.raw)
-                    .map(|v| format!("{:.2}%", v * 100.0))
+                    .map(|v| format!("{:.2}%", v))
                     .unwrap_or_else(|| "N/A".to_string());
 
                 println!("{:<35} {:>12} {:>15} {:>10}", org, shares, value, pct);

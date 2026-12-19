@@ -96,9 +96,9 @@ enum IndicatorType {
 enum IndicatorResult {
     Single(Vec<Option<f64>>),
     Macd(finance_query::indicators::MacdResult),
-    Bollinger(finance_query::indicators::BollingerBands),
+    Bollinger(finance_query::indicators::BollingerBandsResult),
     Stochastic(finance_query::indicators::StochasticResult),
-    Supertrend(finance_query::indicators::SuperTrendResult),
+    Supertrend(finance_query::indicators::SupertrendResult),
     Ichimoku(finance_query::indicators::IchimokuResult),
     Donchian(finance_query::indicators::DonchianChannelsResult),
 }
@@ -107,8 +107,8 @@ impl IndicatorType {
     /// Calculate this indicator using the chart data
     fn calculate(&self, chart: &finance_query::Chart) -> Result<IndicatorResult> {
         match self {
-            Self::Sma(period) => Ok(IndicatorResult::Single(chart.sma(*period))),
-            Self::Ema(period) => Ok(IndicatorResult::Single(chart.ema(*period))),
+            Self::Sma(period) => Ok(IndicatorResult::Single(chart.sma(*period)?)),
+            Self::Ema(period) => Ok(IndicatorResult::Single(chart.ema(*period)?)),
             Self::Rsi(period) => Ok(IndicatorResult::Single(chart.rsi(*period)?)),
             Self::Macd(fast, slow, signal) => {
                 Ok(IndicatorResult::Macd(chart.macd(*fast, *slow, *signal)?))
@@ -199,6 +199,7 @@ impl IndicatorType {
                     &chart.close_prices(),
                     9,
                     26,
+                    52,
                     26,
                     26,
                 )?,
@@ -234,10 +235,7 @@ fn format_timestamp_for_range(timestamp: i64, range: TimeRange) -> String {
                 | TimeRange::YearToDate
                 | TimeRange::OneYear => dt.format("%b %d").to_string(),
                 // 2Y+: show month and year
-                TimeRange::TwoYears
-                | TimeRange::FiveYears
-                | TimeRange::TenYears
-                | TimeRange::Max => dt.format("%b %Y").to_string(),
+                _ => dt.format("%b %Y").to_string(),
             }
         })
         .unwrap_or_else(|| "N/A".to_string())
@@ -817,7 +815,7 @@ fn build_dynamic_indicator_table(
                 }
                 IndicatorResult::Macd(macd) => {
                     let val = macd
-                        .macd_line
+                        .line
                         .get(idx)
                         .and_then(|&val| val.map(|v| format!("{:.2}", v)))
                         .unwrap_or_else(|| "-".to_string());

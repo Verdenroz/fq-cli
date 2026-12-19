@@ -358,8 +358,7 @@ fn render_sector_overview(f: &mut Frame, sector: &finance_query::SectorData, are
             let price = company
                 .last_price
                 .as_ref()
-                .and_then(|v| v.fmt.as_ref())
-                .map(|s| s.as_str())
+                .and_then(|v| v.fmt.as_deref())
                 .unwrap_or("N/A");
             let change = company
                 .day_change_percent

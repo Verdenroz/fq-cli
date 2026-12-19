@@ -8,6 +8,7 @@ use ratatui::{
 };
 
 use super::ResultsApp;
+use super::format::format_or_dash;
 
 pub(super) fn render_comparison(f: &mut Frame, app: &ResultsApp, area: ratatui::layout::Rect) {
     use ratatui::widgets::Row;
@@ -81,7 +82,7 @@ pub(super) fn render_comparison(f: &mut Frame, app: &ResultsApp, area: ratatui::
         .table()
         .iter()
         .map(|row| {
-            let color = if row.total_return_pct >= 0.0 {
+            let color = if row.total_return >= 0.0 {
                 Color::Green
             } else {
                 Color::Red
@@ -89,12 +90,12 @@ pub(super) fn render_comparison(f: &mut Frame, app: &ResultsApp, area: ratatui::
             Row::new(vec![
                 format!("#{}", row.rank),
                 row.label.clone(),
-                format!("{:+.2}%", row.total_return_pct),
-                format!("{:.2}", row.sharpe_ratio),
-                format!("{:.2}", row.sortino_ratio),
-                format!("{:.2}%", row.max_drawdown_pct * 100.0),
-                format!("{:.1}%", row.win_rate * 100.0),
-                format!("{:.2}", row.sqn),
+                format!("{:+.2}%", row.total_return * 100.0),
+                format_or_dash(row.sharpe_ratio, |v| format!("{:.2}", v)),
+                format_or_dash(row.sortino_ratio, |v| format!("{:.2}", v)),
+                format!("{:.2}%", row.max_drawdown * 100.0),
+                format_or_dash(row.win_rate, |v| format!("{:.1}%", v * 100.0)),
+                format_or_dash(row.sqn, |v| format!("{:.2}", v)),
             ])
             .style(Style::default().fg(color))
         })

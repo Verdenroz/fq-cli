@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use super::ResultsApp;
-use super::format::{format_duration_secs, format_ratio, metric_line};
+use super::format::{format_duration_secs, format_or_dash, format_ratio, metric_line};
 
 pub(super) fn render_results_overview(
     f: &mut Frame,
@@ -53,27 +53,24 @@ pub(super) fn render_results_overview(
             "Return",
             &format!(
                 "{}{:.2}%",
-                if m.total_return_pct >= 0.0 { "+" } else { "" },
-                m.total_return_pct
+                if m.total_return >= 0.0 { "+" } else { "" },
+                m.total_return * 100.0
             ),
         ),
         metric_line(
             "Ann. Return",
-            &format!(
-                "{}{:.2}%",
-                if m.annualized_return_pct >= 0.0 {
-                    "+"
-                } else {
-                    ""
-                },
-                m.annualized_return_pct
-            ),
+            &format_or_dash(m.annualized_return, |r| {
+                format!("{}{:.2}%", if r >= 0.0 { "+" } else { "" }, r * 100.0)
+            }),
         ),
         Line::from(""),
         metric_line("Total Trades", &m.total_trades.to_string()),
         metric_line("Long Trades", &m.long_trades.to_string()),
         metric_line("Short Trades", &m.short_trades.to_string()),
-        metric_line("Win Rate", &format!("{:.1}%", m.win_rate * 100.0)),
+        metric_line(
+            "Win Rate",
+            &format_or_dash(m.win_rate, |r| format!("{:.1}%", r * 100.0)),
+        ),
     ];
 
     let perf = Paragraph::new(perf_lines)
@@ -93,11 +90,8 @@ pub(super) fn render_results_overview(
         Line::from(""),
         metric_line("Profit Factor", &format_ratio(m.profit_factor)),
         metric_line("Max Drawdown", &format!("${:.2}", max_dd_dollars)),
-        metric_line(
-            "Max Drawdown %",
-            &format!("{:.2}%", m.max_drawdown_pct * 100.0),
-        ),
-        metric_line("DD Duration", &format!("{} bars", m.max_drawdown_duration)),
+        metric_line("Max Drawdown %", &format!("{:.2}%", m.max_drawdown * 100.0)),
+        metric_line("DD Duration", &format!("{} bars", m.max_drawdown_bars)),
         Line::from(""),
         metric_line(
             &format!("Sharpe (RF {:.1}%)", r.config.risk_free_rate * 100.0),
@@ -109,17 +103,32 @@ pub(super) fn render_results_overview(
         ),
         metric_line("Calmar Ratio", &format_ratio(m.calmar_ratio)),
         metric_line("Omega Ratio", &format_ratio(m.omega_ratio)),
-        metric_line("Serenity Ratio", &format_ratio(m.serenity_ratio)),
+        metric_line("Martin Ratio", &format_ratio(m.martin_ratio)),
         Line::from(""),
-        metric_line("Ulcer Index", &format!("{:.4}", m.ulcer_index)),
+        metric_line("Ulcer Index", &format!("{:.4}", m.ulcer_index_percent)),
         metric_line("Tail Ratio", &format_ratio(m.tail_ratio)),
         metric_line("Recovery Factor", &format_ratio(m.recovery_factor)),
         Line::from(""),
-        metric_line("Avg Win %", &format!("{:.2}%", m.avg_win_pct)),
-        metric_line("Avg Loss %", &format!("{:.2}%", m.avg_loss_pct)),
-        metric_line("Avg Trade Ret", &format!("{:.2}%", m.avg_trade_return_pct)),
-        metric_line("Avg Win Dur", &format_duration_secs(m.avg_win_duration)),
-        metric_line("Avg Loss Dur", &format_duration_secs(m.avg_loss_duration)),
+        metric_line(
+            "Avg Win %",
+            &format_or_dash(m.avg_win_return, |r| format!("{:.2}%", r * 100.0)),
+        ),
+        metric_line(
+            "Avg Loss %",
+            &format_or_dash(m.avg_loss_return, |r| format!("{:.2}%", r * 100.0)),
+        ),
+        metric_line(
+            "Avg Trade Ret",
+            &format_or_dash(m.avg_trade_return, |r| format!("{:.2}%", r * 100.0)),
+        ),
+        metric_line(
+            "Avg Win Dur",
+            &format_or_dash(m.avg_win_duration_secs, format_duration_secs),
+        ),
+        metric_line(
+            "Avg Loss Dur",
+            &format_or_dash(m.avg_loss_duration_secs, format_duration_secs),
+        ),
     ];
 
     let risk = Paragraph::new(risk_lines)
@@ -142,15 +151,15 @@ pub(super) fn render_results_overview(
         Line::from(""),
         metric_line(
             "Time in Market",
-            &format!("{:.1}%", m.time_in_market_pct * 100.0),
+            &format!("{:.1}%", m.time_in_market * 100.0),
         ),
         metric_line(
             "Avg Trade Dur",
-            &format!("{:.1} bars", m.avg_trade_duration),
+            &format_or_dash(m.avg_trade_duration_secs, format_duration_secs),
         ),
         metric_line(
             "Max Idle Period",
-            &format_duration_secs(m.max_idle_period as f64),
+            &format_duration_secs(m.max_idle_secs as f64),
         ),
         Line::from(""),
         metric_line("Commission Paid", &format!("${:.2}", m.total_commission)),
@@ -165,15 +174,24 @@ pub(super) fn render_results_overview(
 
     activity_lines.extend([
         Line::from(""),
-        metric_line("Largest Win", &format!("${:.2}", m.largest_win)),
-        metric_line("Largest Loss", &format!("${:.2}", m.largest_loss)),
+        metric_line(
+            "Largest Win",
+            &format_or_dash(m.largest_win, |v| format!("${:.2}", v)),
+        ),
+        metric_line(
+            "Largest Loss",
+            &format_or_dash(m.largest_loss, |v| format!("${:.2}", v)),
+        ),
         Line::from(""),
         metric_line(
             "Kelly Criterion",
-            &format!("{:.2}%", m.kelly_criterion * 100.0),
+            &format_or_dash(m.kelly_criterion, |k| format!("{:.2}%", k * 100.0)),
         ),
-        metric_line("SQN", &format!("{:.2}", m.sqn)),
-        metric_line("Expectancy", &format!("${:.2}", m.expectancy)),
+        metric_line("SQN", &format_or_dash(m.sqn, |v| format!("{:.2}", v))),
+        metric_line(
+            "Expectancy",
+            &format_or_dash(m.expectancy, |v| format!("${:.2}", v)),
+        ),
         Line::from(""),
         metric_line("Total Signals", &m.total_signals.to_string()),
         metric_line("Executed", &m.executed_signals.to_string()),
@@ -201,18 +219,21 @@ pub(super) fn render_results_overview(
             metric_line("Benchmark", &bench.symbol),
             metric_line(
                 "Benchmark Return",
-                &format!("{:.2}%", bench.benchmark_return_pct),
+                &format!("{:.2}%", bench.benchmark_return * 100.0),
             ),
             metric_line(
                 "Buy & Hold Ret",
-                &format!("{:.2}%", bench.buy_and_hold_return_pct),
+                &format!("{:.2}%", bench.buy_and_hold_return * 100.0),
             ),
         ];
 
         let right_lines = vec![
             Line::from(""),
-            metric_line("Alpha", &format!("{:.2}%", bench.alpha)),
-            metric_line("Beta", &format!("{:.3}", bench.beta)),
+            metric_line(
+                "Alpha",
+                &format_or_dash(bench.jensens_alpha, |a| format!("{:.2}%", a * 100.0)),
+            ),
+            metric_line("Beta", &format_or_dash(bench.beta, |b| format!("{:.3}", b))),
             metric_line("Info Ratio", &format_ratio(bench.information_ratio)),
         ];
 

@@ -102,7 +102,9 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
             submissions,
         } => {
             let company_name = submissions.name.as_deref().unwrap_or("Unknown Company");
-            let cik = submissions.cik.as_deref().unwrap_or("N/A");
+            let cik = submissions
+                .cik
+                .map_or_else(|| "N/A".to_string(), |c| c.to_string());
 
             vec![
                 Line::from(vec![
@@ -258,23 +260,38 @@ fn render_filings_list(f: &mut Frame, app: &mut App, area: Rect) {
             };
 
             // Format size (search results don't provide size)
-            let size_str = if filing.size == 0 && filing.primary_document.is_empty() {
+            let size_str = if filing.size.is_none() && filing.primary_document.is_none() {
                 "N/A".to_string()
             } else {
-                format_bytes(filing.size)
+                format_bytes(filing.size.unwrap_or(0))
             };
 
             // Build filing display
             let content = vec![
                 Line::from(vec![
                     Span::styled(format!("[{}] ", filing.form), form_style),
-                    Span::styled(filing.primary_doc_description.clone(), style),
+                    Span::styled(
+                        filing.primary_doc_description.clone().unwrap_or_default(),
+                        style,
+                    ),
                 ]),
                 Line::from(vec![
                     Span::styled("Filed: ", style.fg(Color::DarkGray)),
-                    Span::styled(filing.filing_date.clone(), style.fg(Color::Yellow)),
+                    Span::styled(
+                        filing
+                            .filing_date
+                            .map(|d| d.to_string())
+                            .unwrap_or_default(),
+                        style.fg(Color::Yellow),
+                    ),
                     Span::styled("  Report: ", style.fg(Color::DarkGray)),
-                    Span::styled(filing.report_date.clone(), style.fg(Color::Yellow)),
+                    Span::styled(
+                        filing
+                            .report_date
+                            .map(|d| d.to_string())
+                            .unwrap_or_default(),
+                        style.fg(Color::Yellow),
+                    ),
                     Span::styled("  Size: ", style.fg(Color::DarkGray)),
                     Span::styled(size_str, style.fg(Color::Cyan)),
                 ]),

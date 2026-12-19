@@ -189,7 +189,7 @@ async fn execute_with_config(config: &IndicatorConfig) -> Result<()> {
     let ticker = crate::lang::ticker(&config.symbol).await?;
     let chart = ticker.chart(config.interval, config.range).await?;
     let result = ticker
-        .indicator(config.indicator, config.interval, config.range)
+        .indicator(config.indicator.clone(), config.interval, config.range)
         .await?;
 
     display_result(&result, &chart.candles, config.format, config.latest)
@@ -259,12 +259,12 @@ fn display_result(
                     date,
                     close: format!("{:.2}", candle.close),
                     line1: data
-                        .macd_line
+                        .line
                         .get(idx)
                         .and_then(|&v| v.map(|val| format!("{:.4}", val)))
                         .unwrap_or_else(|| "-".to_string()),
                     line2: data
-                        .signal_line
+                        .signal
                         .get(idx)
                         .and_then(|&v| v.map(|val| format!("{:.4}", val)))
                         .unwrap_or_else(|| "-".to_string()),
@@ -281,7 +281,7 @@ fn display_result(
             }
             output::print_many(&rows, format)?;
         }
-        IndicatorResult::Bollinger(data) => {
+        IndicatorResult::BollingerBands(data) => {
             let mut rows = Vec::new();
             for (idx, candle) in candles.iter().enumerate() {
                 if latest && idx != candles.len() - 1 {
@@ -371,31 +371,31 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
         // Moving Averages
         "sma" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Sma(period))
+            Ok(Indicator::sma(period))
         }
         "ema" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(12);
-            Ok(Indicator::Ema(period))
+            Ok(Indicator::ema(period))
         }
         "wma" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Wma(period))
+            Ok(Indicator::wma(period))
         }
         "dema" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Dema(period))
+            Ok(Indicator::dema(period))
         }
         "tema" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Tema(period))
+            Ok(Indicator::tema(period))
         }
         "hma" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Hma(period))
+            Ok(Indicator::hma(period))
         }
         "vwma" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Vwma(period))
+            Ok(Indicator::vwma(period))
         }
         "alma" => {
             let (period, offset, sigma) = if let Some(p) = params {
@@ -407,21 +407,17 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (9, 0.85, 6.0)
             };
-            Ok(Indicator::Alma {
-                period,
-                offset,
-                sigma,
-            })
+            Ok(Indicator::alma(period, offset, sigma))
         }
         "mcginley" | "mcginley_dynamic" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::McginleyDynamic(period))
+            Ok(Indicator::mcginley_dynamic(period))
         }
 
         // Momentum Indicators
         "rsi" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::Rsi(period))
+            Ok(Indicator::rsi(period))
         }
         "stochastic" | "stoch" => {
             let (k_period, k_slow, d_period) = if let Some(p) = params {
@@ -433,11 +429,7 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (14, 3, 3)
             };
-            Ok(Indicator::Stochastic {
-                k_period,
-                k_slow,
-                d_period,
-            })
+            Ok(Indicator::stochastic(k_period, k_slow, d_period))
         }
         "stochrsi" | "stochastic_rsi" => {
             let (rsi_period, stoch_period, k_period, d_period) = if let Some(p) = params {
@@ -450,32 +442,32 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (14, 14, 3, 3)
             };
-            Ok(Indicator::StochasticRsi {
+            Ok(Indicator::stochastic_rsi(
                 rsi_period,
                 stoch_period,
                 k_period,
                 d_period,
-            })
+            ))
         }
         "cci" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Cci(period))
+            Ok(Indicator::cci(period))
         }
         "williams" | "williamsr" | "williams_r" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::WilliamsR(period))
+            Ok(Indicator::williams_r(period))
         }
         "roc" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(12);
-            Ok(Indicator::Roc(period))
+            Ok(Indicator::roc(period))
         }
         "momentum" | "mom" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(10);
-            Ok(Indicator::Momentum(period))
+            Ok(Indicator::momentum(period))
         }
         "cmo" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::Cmo(period))
+            Ok(Indicator::cmo(period))
         }
         "ao" | "awesome" | "awesome_oscillator" => {
             let (fast, slow) = if let Some(p) = params {
@@ -486,7 +478,7 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (5, 34)
             };
-            Ok(Indicator::AwesomeOscillator { fast, slow })
+            Ok(Indicator::awesome_oscillator(fast, slow))
         }
         "coppock" | "coppock_curve" => {
             let (wma_period, long_roc, short_roc) = if let Some(p) = params {
@@ -498,11 +490,7 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (10, 14, 11)
             };
-            Ok(Indicator::CoppockCurve {
-                wma_period,
-                long_roc,
-                short_roc,
-            })
+            Ok(Indicator::coppock_curve(long_roc, short_roc, wma_period))
         }
 
         // Trend Indicators
@@ -516,15 +504,15 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (12, 26, 9)
             };
-            Ok(Indicator::Macd { fast, slow, signal })
+            Ok(Indicator::macd(fast, slow, signal))
         }
         "adx" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::Adx(period))
+            Ok(Indicator::adx(period))
         }
         "aroon" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(25);
-            Ok(Indicator::Aroon(period))
+            Ok(Indicator::aroon(period))
         }
         "supertrend" => {
             let (period, multiplier) = if let Some(p) = params {
@@ -535,7 +523,7 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (10, 3.0)
             };
-            Ok(Indicator::Supertrend { period, multiplier })
+            Ok(Indicator::supertrend(period, multiplier))
         }
         "ichimoku" => {
             let (conversion, base, lagging, displacement) = if let Some(p) = params {
@@ -548,12 +536,13 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (9, 26, 52, 26)
             };
-            Ok(Indicator::Ichimoku {
+            Ok(Indicator::ichimoku(
                 conversion,
                 base,
                 lagging,
+                base,
                 displacement,
-            })
+            ))
         }
         "psar" | "parabolic_sar" => {
             let (step, max) = if let Some(p) = params {
@@ -564,15 +553,15 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (0.02, 0.2)
             };
-            Ok(Indicator::ParabolicSar { step, max })
+            Ok(Indicator::parabolic_sar(step, max))
         }
         "bbp" | "bull_bear_power" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(13);
-            Ok(Indicator::BullBearPower(period))
+            Ok(Indicator::elder_ray(period))
         }
         "elder" | "elder_ray" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(13);
-            Ok(Indicator::ElderRay(period))
+            Ok(Indicator::elder_ray(period))
         }
 
         // Volatility Indicators
@@ -585,13 +574,13 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (20, 2.0)
             };
-            Ok(Indicator::Bollinger { period, std_dev })
+            Ok(Indicator::bollinger_bands(period, std_dev))
         }
         "atr" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::Atr(period))
+            Ok(Indicator::atr(period))
         }
-        "tr" | "true_range" => Ok(Indicator::TrueRange),
+        "tr" | "true_range" => Ok(Indicator::true_range()),
         "keltner" | "keltner_channels" => {
             let (period, multiplier, atr_period) = if let Some(p) = params {
                 let parts: Vec<&str> = p.split(',').collect();
@@ -602,37 +591,33 @@ fn parse_indicator(s: &str) -> Result<Indicator> {
             } else {
                 (20, 2.0, 10)
             };
-            Ok(Indicator::KeltnerChannels {
-                period,
-                multiplier,
-                atr_period,
-            })
+            Ok(Indicator::keltner_channels(period, atr_period, multiplier))
         }
         "donchian" | "donchian_channels" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::DonchianChannels(period))
+            Ok(Indicator::donchian_channels(period))
         }
         "chop" | "choppiness" | "choppiness_index" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::ChoppinessIndex(period))
+            Ok(Indicator::choppiness_index(period))
         }
 
         // Volume Indicators
-        "obv" => Ok(Indicator::Obv),
-        "vwap" => Ok(Indicator::Vwap),
+        "obv" => Ok(Indicator::obv()),
+        "vwap" => Ok(Indicator::vwap()),
         "mfi" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(14);
-            Ok(Indicator::Mfi(period))
+            Ok(Indicator::mfi(period))
         }
         "cmf" | "chaikin_money_flow" => {
             let period = params.and_then(|p| p.parse().ok()).unwrap_or(20);
-            Ok(Indicator::Cmf(period))
+            Ok(Indicator::cmf(period))
         }
-        "chaikin" | "chaikin_oscillator" => Ok(Indicator::ChaikinOscillator),
-        "ad" | "accumulation_distribution" => Ok(Indicator::AccumulationDistribution),
+        "chaikin" | "chaikin_oscillator" => Ok(Indicator::chaikin_oscillator()),
+        "ad" | "accumulation_distribution" => Ok(Indicator::accumulation_distribution()),
         "bop" | "balance_of_power" => {
             let period = params.and_then(|p| p.parse().ok());
-            Ok(Indicator::BalanceOfPower(period))
+            Ok(Indicator::balance_of_power(period))
         }
 
         _ => Err(crate::error::CliError::InvalidArgument(format!(

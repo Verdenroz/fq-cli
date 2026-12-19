@@ -87,8 +87,7 @@ pub async fn execute(args: MarketArgs) -> Result<()> {
             change_percent,
             state: quote
                 .market_state
-                .clone()
-                .unwrap_or_else(|| "N/A".to_string()),
+                .map_or_else(|| "N/A".to_string(), |s| s.to_string()),
         });
     }
 

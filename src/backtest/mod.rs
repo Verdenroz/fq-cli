@@ -24,7 +24,7 @@ use crossterm::{
 };
 use finance_query::backtesting::ParamValue;
 use ratatui::{Terminal, backend::CrosstermBackend};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io;
 
 use input::handle_input;
@@ -45,7 +45,7 @@ const GROUP_REGIME: usize = 6;
 fn build_strategy_from_params(
     strategy_cfg: &StrategyConfig,
     enabled_params: &[OptimizerParamDef],
-    params: &HashMap<String, ParamValue>,
+    params: &BTreeMap<String, ParamValue>,
 ) -> dynamic_strategy::DynamicStrategy {
     let mut sc = strategy_cfg.clone();
     for p in enabled_params {
@@ -279,7 +279,6 @@ async fn run_backtest_with_config(
         BacktestConfig as LibBacktestConfig, BayesianSearch, GridSearch, ParamRange, ParamValue,
         WalkForwardConfig,
     };
-    use std::collections::HashMap;
 
     let entry_conds = &config.strategy.entry_conditions.conditions;
     let exit_conds = &config.strategy.exit_conditions.conditions;
@@ -303,11 +302,11 @@ async fn run_backtest_with_config(
     let mut builder = LibBacktestConfig::builder()
         .initial_capital(config.capital)
         .commission(config.commission_flat)
-        .commission_pct(config.commission)
-        .slippage_pct(config.slippage)
-        .spread_pct(config.spread_pct)
-        .transaction_tax_pct(config.transaction_tax_pct)
-        .position_size_pct(config.position_size)
+        .commission_rate(config.commission)
+        .slippage_rate(config.slippage)
+        .spread_rate(config.spread_pct)
+        .transaction_tax_rate(config.transaction_tax_pct)
+        .position_size_fraction(config.position_size)
         .allow_short(config.allow_short)
         .min_signal_strength(config.min_signal_strength)
         .close_at_end(config.close_at_end)
@@ -315,20 +314,14 @@ async fn run_backtest_with_config(
         .bars_per_year(config.bars_per_year)
         .reinvest_dividends(config.reinvest_dividends);
 
-    if config.max_positions == 0 {
-        builder = builder.unlimited_positions();
-    } else {
-        builder = builder.max_positions(config.max_positions);
-    }
-
     if let Some(sl) = config.stop_loss {
-        builder = builder.stop_loss_pct(sl);
+        builder = builder.stop_loss_rate(sl);
     }
     if let Some(tp) = config.take_profit {
-        builder = builder.take_profit_pct(tp);
+        builder = builder.take_profit_rate(tp);
     }
     if let Some(ts) = config.trailing_stop {
-        builder = builder.trailing_stop_pct(ts);
+        builder = builder.trailing_stop_rate(ts);
     }
 
     let backtest_config = builder
@@ -399,7 +392,7 @@ async fn run_backtest_with_config(
             let factory = {
                 let strategy_cfg = strategy_cfg.clone();
                 let enabled_params = enabled_params.clone();
-                move |params: &HashMap<String, ParamValue>| {
+                move |params: &BTreeMap<String, ParamValue>| {
                     build_strategy_from_params(&strategy_cfg, &enabled_params, params)
                 }
             };
@@ -461,7 +454,7 @@ async fn run_backtest_with_config(
                         let scaled_equity = running_equity * (point.equity / window_initial);
                         let mut scaled_point = point.clone();
                         scaled_point.equity = scaled_equity;
-                        scaled_point.drawdown_pct = 0.0;
+                        scaled_point.drawdown = 0.0;
                         combined_equity.push(scaled_point);
                     }
 
@@ -473,7 +466,7 @@ async fn run_backtest_with_config(
                 let mut peak = f64::NEG_INFINITY;
                 for point in &mut combined_equity {
                     peak = peak.max(point.equity);
-                    point.drawdown_pct = if peak > 0.0 {
+                    point.drawdown = if peak > 0.0 {
                         (peak - point.equity) / peak
                     } else {
                         0.0
@@ -528,7 +521,7 @@ async fn run_backtest_with_config(
                     let factory = {
                         let strategy_cfg = strategy_cfg.clone();
                         let enabled_params = enabled_params.clone();
-                        move |params: &HashMap<String, ParamValue>| {
+                        move |params: &BTreeMap<String, ParamValue>| {
                             build_strategy_from_params(&strategy_cfg, &enabled_params, params)
                         }
                     };
@@ -552,7 +545,7 @@ async fn run_backtest_with_config(
                     let factory = {
                         let strategy_cfg = strategy_cfg.clone();
                         let enabled_params = enabled_params.clone();
-                        move |params: &HashMap<String, ParamValue>| {
+                        move |params: &BTreeMap<String, ParamValue>| {
                             build_strategy_from_params(&strategy_cfg, &enabled_params, params)
                         }
                     };
@@ -611,7 +604,7 @@ async fn run_backtest_with_config(
             } else if let Some(ref opt) = run_result.optimization {
                 opt.best.params.clone()
             } else {
-                HashMap::new()
+                BTreeMap::new()
             };
 
             let best_strategy =
@@ -629,6 +622,7 @@ async fn run_backtest_with_config(
                             &[],
                             bench_sym,
                             &bench_chart.candles,
+                            &[],
                         ) {
                             run_result.backtest.benchmark = bench_result.benchmark;
                         }
@@ -719,10 +713,15 @@ async fn run_backtest_with_config(
                 )));
             }
             let strategy = build_dynamic_strategy(&member.strategy);
-            ensemble = ensemble.add(strategy, member.weight);
+            ensemble = ensemble.add(strategy, member.weight).map_err(|e| {
+                crate::error::CliError::InvalidArgument(format!(
+                    "Invalid ensemble member '{}': {}",
+                    member.name, e
+                ))
+            })?;
         }
 
-        run!(ensemble.build())
+        run!(ensemble)
     } else if !entry_conds.is_empty() && !exit_conds.is_empty() {
         run!(build_dynamic_strategy(&config.strategy))
     } else {
@@ -763,7 +762,7 @@ async fn run_portfolio_backtest(
     json_output: bool,
 ) -> Result<ResultsAction> {
     use finance_query::backtesting::portfolio::{
-        PortfolioConfig, PortfolioEngine, RebalanceMode, SymbolData,
+        AllocationMode, PortfolioConfig, PortfolioEngine, SymbolData,
     };
 
     // Combine the primary symbol with the extra portfolio symbols.
@@ -784,8 +783,8 @@ async fn run_portfolio_backtest(
     }
 
     let rebalance_mode = match config.rebalance_mode {
-        types::RebalanceModeChoice::AvailableCapital => RebalanceMode::AvailableCapital,
-        types::RebalanceModeChoice::EqualWeight => RebalanceMode::EqualWeight,
+        types::RebalanceModeChoice::AvailableCapital => AllocationMode::AvailableCapital,
+        types::RebalanceModeChoice::EqualWeight => AllocationMode::EqualWeight,
     };
 
     // Warn when benchmark is set — benchmark-relative analytics are not computed
@@ -797,7 +796,7 @@ async fn run_portfolio_backtest(
         );
     }
 
-    let mut portfolio_config = PortfolioConfig::new(backtest_config).rebalance(rebalance_mode);
+    let mut portfolio_config = PortfolioConfig::new(backtest_config).allocation(rebalance_mode);
 
     // Wire per-symbol position cap: max_positions is interpreted as the global
     // concurrent-positions limit across all symbols in portfolio mode.
@@ -807,8 +806,7 @@ async fn run_portfolio_backtest(
 
     // Wire per-symbol allocation cap when the user has set a non-zero value.
     if config.max_allocation_per_symbol > 0.0 {
-        portfolio_config =
-            portfolio_config.max_allocation_per_symbol(config.max_allocation_per_symbol);
+        portfolio_config = portfolio_config.max_symbol_fraction(config.max_allocation_per_symbol);
     }
 
     // Fetch candles (and optionally dividends) for every symbol.
